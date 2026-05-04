@@ -1,0 +1,28 @@
+{
+  "name": "glass",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "npm@11.11.0",
+  "workspaces": [
+    "apps/*",
+    "libs/*"
+  ],
+  "scripts": {
+    "nx": "nx",
+    "dev": "nx dev desktop",
+    "dev:desktop": "nx dev desktop",
+    "build": "nx build desktop",
+    "build:desktop": "nx build desktop",
+    "typecheck": "nx run desktop:typecheck",
+    "typecheck:desktop": "nx run desktop:typecheck",
+    "check:desktop": "nx run desktop:check",
+    "graph": "nx graph"
+  },
+  "devDependencies": {
+    "@nx/js": "latest",
+    "electron": "^41.5.0",
+    "nx": "latest",
+    "typescript": "latest"
+  }
+}
