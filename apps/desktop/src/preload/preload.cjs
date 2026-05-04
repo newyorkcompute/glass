@@ -1,6 +1,13 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("glass", {
+  getWorkspaceContext: () => ipcRenderer.invoke("workspace:context"),
+  chooseWorkspace: () => ipcRenderer.invoke("workspace:choose"),
+  selectWorkspace: (workspacePath) =>
+    ipcRenderer.invoke("workspace:select", workspacePath),
+  clearWorkspace: () => ipcRenderer.invoke("workspace:clear"),
+  switchWorkspaceBranch: (branch) =>
+    ipcRenderer.invoke("workspace:switchBranch", branch),
   getRuntimeStatus: () => ipcRenderer.invoke("runtime:status"),
   startOpencode: () => ipcRenderer.invoke("opencode:start"),
   stopOpencode: () => ipcRenderer.invoke("opencode:stop"),
@@ -21,5 +28,10 @@ contextBridge.exposeInMainWorld("glass", {
     const handler = (_event, payload) => callback(payload);
     ipcRenderer.on("opencode:event", handler);
     return () => ipcRenderer.removeListener("opencode:event", handler);
+  },
+  onWorkspaceChanged: (callback) => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on("workspace:changed", handler);
+    return () => ipcRenderer.removeListener("workspace:changed", handler);
   },
 });

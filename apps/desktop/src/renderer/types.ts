@@ -20,11 +20,30 @@ export type RuntimeStatus = {
   };
 };
 
+export type WorkspaceContext = {
+  hasWorkspace: boolean;
+  name: string;
+  path: string | null;
+  isGitRepo: boolean;
+  branch: string | null;
+  branches: string[];
+  recentWorkspaces: Array<{
+    name: string;
+    path: string;
+  }>;
+};
+
 export type ChatSettings = {
   provider: "anthropic" | "openai" | "openrouter" | "custom";
   apiKey: string;
   model: string;
   baseUrl: string;
+};
+
+export type ChatAttachment = {
+  filename?: string;
+  mediaType: string;
+  url: string;
 };
 
 export type ToolCallSummary = {
@@ -41,6 +60,7 @@ export type StoredChatMessage = {
   id: string;
   role: "user" | "assistant";
   content: string;
+  attachments?: ChatAttachment[];
   reasoning?: string;
   tools?: ToolCallSummary[];
 };
@@ -49,15 +69,20 @@ export type SidebarSession = {
   id: string;
   title: string;
   updatedAt: number;
+  workspaceName: string;
+  workspacePath: string | null;
 };
 
 export type LoadedSession = {
   session: SidebarSession;
   messages: StoredChatMessage[];
+  workspaceContext?: WorkspaceContext;
 };
 
 export type SendChatMessagePayload = {
   text: string;
+  attachments?: ChatAttachment[];
+  permissionMode?: "default" | "auto-review" | "full-access";
   sessionID?: string | null;
   settings: ChatSettings;
 };
@@ -123,18 +148,44 @@ export type OpencodeEvent =
       type: "session.error";
       sessionID: string | null;
       error: string;
+    }
+  | {
+      type: "permission.asked";
+      sessionID: string;
+      request: {
+        id: string;
+        permission: string;
+        patterns: string[];
+      };
+    }
+  | {
+      type: "permission.replied";
+      sessionID: string;
+      requestID: string;
+      reply: "once" | "always" | "reject";
     };
 
 export type GlassBridge = {
+  getWorkspaceContext: () => Promise<WorkspaceContext>;
+  chooseWorkspace: () => Promise<WorkspaceContext>;
+  selectWorkspace: (workspacePath: string) => Promise<WorkspaceContext>;
+  clearWorkspace: () => Promise<WorkspaceContext>;
+  switchWorkspaceBranch: (branch: string) => Promise<WorkspaceContext>;
   getRuntimeStatus: () => Promise<RuntimeStatus>;
   startOpencode: () => Promise<RuntimeStatus>;
   stopOpencode: () => Promise<RuntimeStatus>;
   listSessions: () => Promise<SidebarSession[]>;
-  loadSession: (sessionID: string) => Promise<LoadedSession>;
+  loadSession: (payload: {
+    sessionID: string;
+    workspacePath: string | null;
+  }) => Promise<LoadedSession>;
   sendChatMessage: (
     payload: SendChatMessagePayload
   ) => Promise<SendChatMessageResult>;
   onOpencodeLog: (callback: (log: RuntimeLog) => void) => () => void;
   onOpencodeStatus: (callback: (status: RuntimeStatus) => void) => () => void;
   onOpencodeEvent: (callback: (event: OpencodeEvent) => void) => () => void;
+  onWorkspaceChanged: (
+    callback: (context: WorkspaceContext) => void
+  ) => () => void;
 };

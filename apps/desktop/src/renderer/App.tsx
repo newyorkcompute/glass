@@ -1,12 +1,16 @@
 import {
   ArrowUp,
   Bot,
+  Blocks,
   CalendarDays,
+  Check,
   ChevronDown,
   Cloud,
   Folder,
   GitBranch,
+  Hand,
   KeyRound,
+  ListChecks,
   Mail,
   MessageSquare,
   Moon,
@@ -17,8 +21,12 @@ import {
   Plus,
   Search,
   Settings,
+  ShieldAlert,
+  ShieldCheck,
   Sun,
   Workflow,
+  X,
+  FolderOpen,
   Zap,
 } from "lucide-react";
 import type { CSSProperties } from "react";
@@ -37,15 +45,17 @@ import {
 import type { PromptInputMessage } from "../components/ai-elements/prompt-input";
 import {
   PromptInput,
+  PromptInputActionAddAttachments,
+  PromptInputActionMenu,
+  PromptInputActionMenuContent,
+  PromptInputActionMenuItem,
+  PromptInputActionMenuTrigger,
   PromptInputButton,
   PromptInputFooter,
-  PromptInputSelect,
-  PromptInputSelectContent,
-  PromptInputSelectItem,
-  PromptInputSelectTrigger,
   PromptInputSubmit,
   PromptInputTextarea,
   PromptInputTools,
+  usePromptInputAttachments,
 } from "../components/ai-elements/prompt-input";
 import {
   Reasoning,
@@ -89,6 +99,7 @@ import {
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import type {
+  ChatAttachment,
   ChatSettings,
   OpencodeEvent,
   RuntimeLog,
@@ -96,17 +107,23 @@ import type {
   SidebarSession,
   StoredChatMessage,
   ToolCallSummary,
+  WorkspaceContext,
 } from "@/types";
 
 type ChatMessage = StoredChatMessage & {
   pending?: boolean;
 };
+type ChatView = {
+  sessionID: string;
+  workspacePath: string | null;
+} | null;
 
 type ModelProvider = "anthropic" | "openai" | "openrouter" | "custom";
 type ModelOption = {
   label: string;
   value: string;
 };
+type PermissionMode = "default" | "auto-review" | "full-access";
 
 const windowDragStyle = { WebkitAppRegion: "drag" } as CSSProperties;
 const windowNoDragStyle = { WebkitAppRegion: "no-drag" } as CSSProperties;
@@ -164,6 +181,27 @@ const providerModelOptions: Record<ModelProvider, ModelOption[]> = {
     { label: "Gemini 2.5 Pro", value: "google/gemini-2.5-pro" },
   ],
   custom: [],
+};
+
+const permissionOptions: Record<
+  PermissionMode,
+  { icon: typeof Hand; label: string; description: string }
+> = {
+  default: {
+    icon: Hand,
+    label: "Default permissions",
+    description: "Ask before actions that change files or run commands.",
+  },
+  "auto-review": {
+    icon: ShieldCheck,
+    label: "Auto-review",
+    description: "Let Glass inspect context and ask before risky actions.",
+  },
+  "full-access": {
+    icon: ShieldAlert,
+    label: "Full access",
+    description: "Allow local actions for this session. Use with care.",
+  },
 };
 
 const integrations = [
@@ -298,6 +336,101 @@ function sortSessions(sessions: SidebarSession[]) {
   return [...sessions].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+function groupSessionsByWorkspace(
+  sessions: SidebarSession[],
+  workspaceContext: WorkspaceContext
+) {
+  const groups = new Map<
+    string,
+    {
+      key: string;
+      title: string;
+      workspacePath: string | null;
+      sessions: SidebarSession[];
+    }
+  >();
+
+  for (const session of sessions) {
+    const key = session.workspacePath ?? "local";
+
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key,
+        title: session.workspacePath ? session.workspaceName : "Chats",
+        workspacePath: session.workspacePath,
+        sessions: [],
+      });
+    }
+
+    groups.get(key)?.sessions.push(session);
+  }
+
+  for (const workspace of workspaceContext.recentWorkspaces) {
+    if (!groups.has(workspace.path)) {
+      groups.set(workspace.path, {
+        key: workspace.path,
+        title: workspace.name,
+        workspacePath: workspace.path,
+        sessions: [],
+      });
+    }
+  }
+
+  if (workspaceContext.hasWorkspace && workspaceContext.path) {
+    const key = workspaceContext.path;
+
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key,
+        title: workspaceContext.name,
+        workspacePath: workspaceContext.path,
+        sessions: [],
+      });
+    }
+  }
+
+  if (!workspaceContext.hasWorkspace && !groups.has("local")) {
+    groups.set("local", {
+      key: "local",
+      title: "Chats",
+      workspacePath: null,
+      sessions: [],
+    });
+  }
+
+  return [...groups.values()]
+    .map((group) => ({
+      ...group,
+      sessions: sortSessions(group.sessions),
+    }))
+    .sort((a, b) => {
+      if (workspaceContext.path && a.workspacePath === workspaceContext.path) {
+        return -1;
+      }
+
+      if (workspaceContext.path && b.workspacePath === workspaceContext.path) {
+        return 1;
+      }
+
+      if (a.workspacePath === null) {
+        return 1;
+      }
+
+      if (b.workspacePath === null) {
+        return -1;
+      }
+
+      return a.title.localeCompare(b.title);
+    });
+}
+
+function sameChatView(left: ChatView, right: ChatView) {
+  return (
+    left?.sessionID === right?.sessionID &&
+    left?.workspacePath === right?.workspacePath
+  );
+}
+
 function upsertMessage(
   messages: ChatMessage[],
   messageID: string,
@@ -351,6 +484,19 @@ function getModelOptions(provider: ModelProvider, currentModel: string): ModelOp
   return [{ label: currentModel, value: currentModel }, ...options];
 }
 
+function getStoredPermissionMode(): PermissionMode {
+  const storedPermissionMode = localStorage.getItem("glass.permissionMode");
+
+  if (
+    storedPermissionMode === "auto-review" ||
+    storedPermissionMode === "full-access"
+  ) {
+    return storedPermissionMode;
+  }
+
+  return "default";
+}
+
 function RuntimeBadge({ status }: { status: RuntimeStatus | null }) {
   if (!status?.check?.installed) {
     return <Badge variant="destructive">Missing runtime</Badge>;
@@ -358,7 +504,7 @@ function RuntimeBadge({ status }: { status: RuntimeStatus | null }) {
 
   if (status.running) {
     return (
-      <Badge className="border border-emerald-500/20 bg-emerald-500/10 text-emerald-300">
+      <Badge className="border border-emerald-700/15 bg-emerald-500/8 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">
         Running
       </Badge>
     );
@@ -394,6 +540,15 @@ export function App() {
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null);
   const [sessions, setSessions] = useState<SidebarSession[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [workspaceContext, setWorkspaceContext] = useState<WorkspaceContext>({
+    hasWorkspace: true,
+    name: "glass",
+    path: "",
+    isGitRepo: true,
+    branch: "main",
+    branches: [],
+    recentWorkspaces: [],
+  });
   const [opencodeSessionId, setOpencodeSessionId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [chatStatus, setChatStatus] = useState<"ready" | "submitted">("ready");
@@ -402,6 +557,16 @@ export function App() {
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState("anthropic/claude-sonnet-4-5");
   const [baseUrl, setBaseUrl] = useState("");
+  const [permissionMode, setPermissionMode] =
+    useState<PermissionMode>("default");
+  const [planMode, setPlanMode] = useState(false);
+  const [navigationState, setNavigationState] = useState<{
+    history: ChatView[];
+    index: number;
+  }>({ history: [null], index: 0 });
+  const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(
+    () => new Set()
+  );
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const activeAssistantMessageIdRef = useRef<string | null>(null);
@@ -416,7 +581,7 @@ export function App() {
     }
 
     if (runtimeStatus.running) {
-      return runtimeStatus.url ?? "Running locally";
+      return "Running locally";
     }
 
     return "Ready to run locally";
@@ -434,9 +599,39 @@ export function App() {
     }
   }, []);
 
-  const loadSession = useCallback(
-    async (sessionID: string) => {
-      const result = await window.glass.loadSession(sessionID);
+  const applyWorkspaceContext = useCallback(
+    (context: WorkspaceContext) => {
+      setWorkspaceContext(context);
+      setMessages([]);
+      setOpencodeSessionId(null);
+      setNavigationState({ history: [null], index: 0 });
+      activeAssistantMessageIdRef.current = null;
+      void refreshSessions();
+    },
+    [refreshSessions]
+  );
+
+  const refreshWorkspaceContext = useCallback(async () => {
+    try {
+      setWorkspaceContext(await window.glass.getWorkspaceContext());
+    } catch {
+      // The initial fallback keeps the UI usable if git/path lookup fails.
+    }
+  }, []);
+
+  const openView = useCallback(
+    async (view: ChatView) => {
+      if (!view) {
+        setMessages([]);
+        setOpencodeSessionId(null);
+        activeAssistantMessageIdRef.current = null;
+        return;
+      }
+
+      const result = await window.glass.loadSession(view);
+      if (result.workspaceContext) {
+        setWorkspaceContext(result.workspaceContext);
+      }
       setOpencodeSessionId(result.session.id);
       setMessages(result.messages.map((message) => ({ ...message, pending: false })));
       activeAssistantMessageIdRef.current = null;
@@ -445,10 +640,116 @@ export function App() {
     [refreshSessions]
   );
 
-  const startNewChat = useCallback(() => {
-    setMessages([]);
-    setOpencodeSessionId(null);
-    activeAssistantMessageIdRef.current = null;
+  const pushHistoryEntry = useCallback((view: ChatView) => {
+    setNavigationState((current) => {
+      const nextHistory = current.history.slice(0, current.index + 1);
+
+      if (sameChatView(nextHistory[nextHistory.length - 1] ?? null, view)) {
+        return current;
+      }
+
+      nextHistory.push(view);
+
+      return {
+        history: nextHistory,
+        index: nextHistory.length - 1,
+      };
+    });
+  }, []);
+
+  const replaceCurrentHistoryEntry = useCallback((view: ChatView) => {
+    setNavigationState((current) => {
+      if (sameChatView(current.history[current.index] ?? null, view)) {
+        return current;
+      }
+
+      const nextHistory = [...current.history];
+      nextHistory[current.index] = view;
+
+      return {
+        history: nextHistory,
+        index: current.index,
+      };
+    });
+  }, []);
+
+  const loadSession = useCallback(
+    async (session: SidebarSession, options?: { pushHistory?: boolean }) => {
+      const view = {
+        sessionID: session.id,
+        workspacePath: session.workspacePath,
+      };
+
+      await openView(view);
+
+      if (options?.pushHistory !== false) {
+        pushHistoryEntry(view);
+      }
+    },
+    [openView, pushHistoryEntry]
+  );
+
+  const startNewChat = useCallback(
+    (options?: { pushHistory?: boolean }) => {
+      void openView(null);
+
+      if (options?.pushHistory !== false) {
+        pushHistoryEntry(null);
+      }
+    },
+    [openView, pushHistoryEntry]
+  );
+
+  const chooseWorkspace = useCallback(async () => {
+    try {
+      applyWorkspaceContext(await window.glass.chooseWorkspace());
+    } catch (error) {
+      window.alert(getErrorMessage(error));
+    }
+  }, [applyWorkspaceContext]);
+
+  const selectWorkspace = useCallback(
+    async (workspacePath: string) => {
+      try {
+        applyWorkspaceContext(await window.glass.selectWorkspace(workspacePath));
+      } catch (error) {
+        window.alert(getErrorMessage(error));
+      }
+    },
+    [applyWorkspaceContext]
+  );
+
+  const clearWorkspace = useCallback(async () => {
+    try {
+      applyWorkspaceContext(await window.glass.clearWorkspace());
+    } catch (error) {
+      window.alert(getErrorMessage(error));
+    }
+  }, [applyWorkspaceContext]);
+
+  const switchWorkspaceBranch = useCallback(
+    async (branch: string) => {
+      try {
+        applyWorkspaceContext(await window.glass.switchWorkspaceBranch(branch));
+      } catch (error) {
+        window.alert(getErrorMessage(error));
+      }
+    },
+    [applyWorkspaceContext]
+  );
+
+  const toggleProjectCollapsed = useCallback((projectKey: string) => {
+    setCollapsedProjects((current) => {
+      const next = new Set(current);
+
+      if (next.has(projectKey)) {
+        next.delete(projectKey);
+      } else {
+        next.add(projectKey);
+      }
+
+      return next;
+    });
   }, []);
 
   const handleOpencodeEvent = useCallback(
@@ -585,6 +886,7 @@ export function App() {
   );
 
   useEffect(() => {
+    void refreshWorkspaceContext();
     void refreshStatus();
     void refreshSessions();
 
@@ -593,13 +895,21 @@ export function App() {
     });
     const offStatus = window.glass.onOpencodeStatus(setRuntimeStatus);
     const offEvent = window.glass.onOpencodeEvent(handleOpencodeEvent);
+    const offWorkspace = window.glass.onWorkspaceChanged(applyWorkspaceContext);
 
     return () => {
       offLog();
       offStatus();
       offEvent();
+      offWorkspace();
     };
-  }, [handleOpencodeEvent, refreshSessions, refreshStatus]);
+  }, [
+    applyWorkspaceContext,
+    handleOpencodeEvent,
+    refreshSessions,
+    refreshStatus,
+    refreshWorkspaceContext,
+  ]);
 
   useEffect(() => {
     const storedProvider = localStorage.getItem("glass.modelProvider");
@@ -613,7 +923,7 @@ export function App() {
     setProvider(nextProvider);
     setApiKey(localStorage.getItem("glass.demoApiKey") ?? "");
     setModel(
-      localStorage.getItem("glass.demoModel") ??
+      localStorage.getItem("glass.demoModel")?.trim() ||
         providerDefaults[nextProvider].model
     );
     setBaseUrl(
@@ -624,6 +934,8 @@ export function App() {
       localStorage.getItem("glass.theme") === "light" ? "light" : "dark"
     );
     setSidebarCollapsed(localStorage.getItem("glass.sidebarCollapsed") === "true");
+    setPlanMode(localStorage.getItem("glass.planMode") === "true");
+    setPermissionMode(getStoredPermissionMode());
   }, []);
 
   useEffect(() => {
@@ -635,33 +947,71 @@ export function App() {
     setRuntimeStatus(await window.glass.startOpencode());
   };
 
+  const effectiveModel = useMemo(
+    () => model.trim() || providerDefaults[provider].model,
+    [model, provider]
+  );
+
   const chatSettings = useMemo<ChatSettings>(
     () => ({
       provider,
       apiKey,
-      model,
+      model: effectiveModel,
       baseUrl,
     }),
-    [apiKey, baseUrl, model, provider]
+    [apiKey, baseUrl, effectiveModel, provider]
   );
 
   const modelOptions = useMemo(
-    () => getModelOptions(provider, model),
-    [model, provider]
+    () => getModelOptions(provider, effectiveModel),
+    [effectiveModel, provider]
   );
 
   const selectedModelLabel = useMemo(
-    () =>
-      modelOptions.find((option) => option.value === model)?.label ??
-      model.split("/").at(-1) ??
-      model,
-    [model, modelOptions]
+    () => {
+      const fallbackLabel =
+        effectiveModel.split("/").at(-1) || providerDefaults[provider].model;
+
+      return (
+        modelOptions.find((option) => option.value === model)?.label ??
+        modelOptions.find((option) => option.value === effectiveModel)?.label ??
+        fallbackLabel
+      );
+    },
+    [effectiveModel, model, modelOptions, provider]
+  );
+
+  const sidebarSessionGroups = useMemo(
+    () => groupSessionsByWorkspace(sessions, workspaceContext),
+    [sessions, workspaceContext]
+  );
+  const projectSessionGroups = useMemo(
+    () => sidebarSessionGroups.filter((group) => group.workspacePath !== null),
+    [sidebarSessionGroups]
+  );
+  const localSessionGroup = useMemo(
+    () => sidebarSessionGroups.find((group) => group.workspacePath === null),
+    [sidebarSessionGroups]
   );
 
   const submitPrompt = async (message: PromptInputMessage) => {
     const text = message.text.trim();
+    const attachments =
+      message.files
+        ?.map<ChatAttachment | null>((file) => {
+          if (!file.url) {
+            return null;
+          }
 
-    if (!text) {
+          return {
+            filename: file.filename,
+            mediaType: file.mediaType ?? "application/octet-stream",
+            url: file.url,
+          };
+        })
+        .filter((file): file is ChatAttachment => file !== null) ?? [];
+
+    if (!text && attachments.length === 0) {
       return;
     }
 
@@ -672,7 +1022,7 @@ export function App() {
 
     setMessages((current) => [
       ...current,
-      { id: crypto.randomUUID(), role: "user", content: text },
+      { id: crypto.randomUUID(), role: "user", content: text, attachments },
       {
         id: assistantId,
         role: "assistant",
@@ -685,12 +1035,18 @@ export function App() {
 
     try {
       const result = await window.glass.sendChatMessage({
+        attachments,
+        permissionMode,
         text,
         sessionID: opencodeSessionId,
         settings: chatSettings,
       });
 
       setOpencodeSessionId(result.sessionID);
+      replaceCurrentHistoryEntry({
+        sessionID: result.sessionID,
+        workspacePath: workspaceContext.hasWorkspace ? workspaceContext.path : null,
+      });
       void refreshSessions();
       void refreshStatus();
     } catch (error) {
@@ -730,6 +1086,16 @@ export function App() {
     localStorage.setItem("glass.demoModel", nextModel);
   };
 
+  const changePermissionMode = (nextPermissionMode: PermissionMode) => {
+    setPermissionMode(nextPermissionMode);
+    localStorage.setItem("glass.permissionMode", nextPermissionMode);
+  };
+
+  const changePlanMode = (nextPlanMode: boolean) => {
+    setPlanMode(nextPlanMode);
+    localStorage.setItem("glass.planMode", String(nextPlanMode));
+  };
+
   const toggleTheme = () => {
     setTheme((current) => {
       const next = current === "dark" ? "light" : "dark";
@@ -746,22 +1112,47 @@ export function App() {
     });
   };
 
+  const canNavigateBack = navigationState.index > 0;
+  const canNavigateForward = navigationState.index < navigationState.history.length - 1;
+
+  const navigateBack = useCallback(async () => {
+    if (!canNavigateBack) {
+      return;
+    }
+
+    const nextIndex = navigationState.index - 1;
+    const nextView = navigationState.history[nextIndex];
+    setNavigationState((current) => ({ ...current, index: nextIndex }));
+    await openView(nextView);
+  }, [canNavigateBack, navigationState, openView]);
+
+  const navigateForward = useCallback(async () => {
+    if (!canNavigateForward) {
+      return;
+    }
+
+    const nextIndex = navigationState.index + 1;
+    const nextView = navigationState.history[nextIndex];
+    setNavigationState((current) => ({ ...current, index: nextIndex }));
+    await openView(nextView);
+  }, [canNavigateForward, navigationState, openView]);
+
   return (
     <TooltipProvider>
       <div
         className={cn(
           theme,
           "h-screen overflow-hidden text-foreground",
-          theme === "dark" ? "bg-[#0b0b0d]" : "bg-[#f5f5f4]"
+          theme === "dark" ? "bg-[#0b0b0d]" : "bg-[#f1eee8]"
         )}
       >
         <div className="flex h-full rounded-[18px] border border-black/8 bg-background shadow-[0_18px_60px_-24px_rgba(15,23,42,0.35)] dark:border-white/7 dark:shadow-[0_18px_60px_-24px_rgba(0,0,0,0.7)]">
           <aside
             className={cn(
-              "flex shrink-0 flex-col bg-[#fbfbfa] text-sm transition-[width,border] duration-200 ease-out dark:bg-[#121316]",
+              "flex shrink-0 flex-col bg-[#f3eee6] text-sm transition-[width,border] duration-200 ease-out dark:bg-[#121316]",
               sidebarCollapsed
                 ? "w-0 overflow-hidden border-r-0"
-                : "w-[280px] border-r border-black/6 dark:border-white/5"
+                : "w-[280px] border-r border-black/5 dark:border-white/5"
             )}
           >
             <div
@@ -777,15 +1168,21 @@ export function App() {
                 {!sidebarCollapsed && (
                   <>
                     <Button
-                      className="text-zinc-500 hover:bg-black/4 hover:text-zinc-900 dark:text-zinc-600 dark:hover:bg-white/5 dark:hover:text-zinc-100"
+                      className="text-zinc-500 hover:bg-black/4 hover:text-zinc-900 disabled:opacity-35 disabled:hover:bg-transparent dark:text-zinc-600 dark:hover:bg-white/5 dark:hover:text-zinc-100 dark:disabled:hover:bg-transparent"
+                      disabled={!canNavigateBack}
+                      onClick={() => void navigateBack()}
                       size="icon-sm"
+                      title="Back"
                       variant="ghost"
                     >
                       <ChevronDown className="size-4 rotate-90" />
                     </Button>
                     <Button
-                      className="text-zinc-500 hover:bg-black/4 hover:text-zinc-900 dark:text-zinc-600 dark:hover:bg-white/5 dark:hover:text-zinc-100"
+                      className="text-zinc-500 hover:bg-black/4 hover:text-zinc-900 disabled:opacity-35 disabled:hover:bg-transparent dark:text-zinc-600 dark:hover:bg-white/5 dark:hover:text-zinc-100 dark:disabled:hover:bg-transparent"
+                      disabled={!canNavigateForward}
+                      onClick={() => void navigateForward()}
                       size="icon-sm"
+                      title="Forward"
                       variant="ghost"
                     >
                       <ChevronDown className="size-4 -rotate-90" />
@@ -822,7 +1219,7 @@ export function App() {
                   <button
                     aria-label={item.label}
                     className={cn(
-                      "flex w-full items-center rounded-xl text-[15px] font-medium text-zinc-700 transition hover:bg-black/4 hover:text-zinc-950 dark:text-zinc-100 dark:hover:bg-white/4",
+                      "flex w-full cursor-pointer items-center rounded-xl text-[15px] font-medium text-zinc-700 transition hover:bg-black/4 hover:text-zinc-950 dark:text-zinc-100 dark:hover:bg-white/4",
                       sidebarCollapsed
                         ? "justify-center px-0 py-2.5"
                         : "gap-3 px-3 py-2.5 text-left"
@@ -844,55 +1241,47 @@ export function App() {
 
             {!sidebarCollapsed && (
               <>
-                <div className="mt-8 px-5 text-sm text-zinc-500 dark:text-zinc-500/90">
-                  Projects
-                </div>
-                <div className="mt-3 space-y-1 px-4">
-                  <div className="flex items-center justify-between rounded-xl px-3 py-2 text-zinc-700 dark:text-zinc-200">
-                    <span className="flex items-center gap-2">
-                      <Folder className="size-4 text-zinc-400 dark:text-zinc-400/90" />
-                      glass
-                    </span>
-                    <Pencil className="size-3.5 text-zinc-400 dark:text-zinc-500/90" />
-                  </div>
-                </div>
-
-                <div className="mt-8 flex items-center justify-between px-5 text-sm text-zinc-500 dark:text-zinc-500/90">
-                  <span>Chats</span>
-                  <Pencil className="size-3.5 text-zinc-400 dark:text-zinc-500/90" />
-                </div>
-                <ScrollArea className="mt-2 min-h-0 flex-1 px-4">
-                  <div className="space-y-1.5 pb-4">
-                    {sessions.length === 0 ? (
-                      <div className="px-3 py-4 text-zinc-500 dark:text-zinc-500/90">
-                        No chats yet
-                      </div>
-                    ) : (
-                      sessions.map((session) => (
+                <div className="mt-8 min-h-0 flex-1 overflow-y-auto px-4">
+                  <div className="space-y-8 pb-4">
+                    <section>
+                      <div className="mb-3 flex items-center justify-between px-1 text-sm text-zinc-500 dark:text-zinc-500/90">
+                        <span>Workspaces</span>
                         <button
-                          className={cn(
-                            "flex w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left transition",
-                            session.id === opencodeSessionId
-                              ? "bg-black/6 text-zinc-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] dark:bg-[#2a2c31] dark:text-zinc-100 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
-                              : "text-zinc-700 hover:bg-black/4 dark:text-zinc-200 dark:hover:bg-white/3"
-                          )}
-                          key={session.id}
-                          onClick={() => {
-                            void loadSession(session.id);
-                          }}
+                          aria-label="Add workspace folder"
+                          className="cursor-pointer rounded-md p-1 text-zinc-400 transition hover:bg-black/4 hover:text-zinc-700 dark:text-zinc-500/90 dark:hover:bg-white/4 dark:hover:text-zinc-200"
+                          onClick={() => void chooseWorkspace()}
                           type="button"
                         >
-                          <span className="min-w-0 truncate font-medium">
-                            {session.title || "Untitled chat"}
-                          </span>
-                          <span className="shrink-0 text-xs text-zinc-400 dark:text-zinc-500/90">
-                            {formatRelativeTime(session.updatedAt)}
-                          </span>
+                          <Pencil className="size-3.5" />
                         </button>
-                      ))
-                    )}
+                      </div>
+                      <div className="space-y-2">
+                        {projectSessionGroups.map((group) => (
+                          <SidebarProjectGroup
+                            activeSessionId={opencodeSessionId}
+                            collapsed={collapsedProjects.has(group.key)}
+                            isActiveProject={
+                              workspaceContext.path === group.workspacePath
+                            }
+                            key={group.key}
+                            loadSession={loadSession}
+                            sessions={group.sessions}
+                            title={group.title}
+                            toggleCollapsed={() => toggleProjectCollapsed(group.key)}
+                            workspacePath={group.workspacePath}
+                          />
+                        ))}
+                      </div>
+                    </section>
+
+                    <SidebarSessionGroup
+                      activeSessionId={opencodeSessionId}
+                      loadSession={loadSession}
+                      sessions={localSessionGroup?.sessions ?? []}
+                      title="Chats"
+                    />
                   </div>
-                </ScrollArea>
+                </div>
               </>
             )}
 
@@ -1037,7 +1426,7 @@ export function App() {
             </div>
           </aside>
 
-          <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[#fcfcfb] dark:bg-[#17181c]">
+          <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[#f5f0e8] dark:bg-[#17181c]">
             <header
               className="absolute left-0 right-0 top-0 z-10 flex h-14 items-center justify-between px-5"
               style={windowDragStyle}
@@ -1062,22 +1451,28 @@ export function App() {
                       <PanelLeftOpen className="size-4" />
                     </Button>
                     <Button
-                      className="text-zinc-500 hover:bg-black/4 hover:text-zinc-900 dark:text-zinc-600 dark:hover:bg-white/5 dark:hover:text-zinc-100"
+                      className="text-zinc-500 hover:bg-black/4 hover:text-zinc-900 disabled:opacity-35 disabled:hover:bg-transparent dark:text-zinc-600 dark:hover:bg-white/5 dark:hover:text-zinc-100 dark:disabled:hover:bg-transparent"
+                      disabled={!canNavigateBack}
+                      onClick={() => void navigateBack()}
                       size="icon-sm"
+                      title="Back"
                       variant="ghost"
                     >
                       <ChevronDown className="size-4 rotate-90" />
                     </Button>
                     <Button
-                      className="text-zinc-500 hover:bg-black/4 hover:text-zinc-900 dark:text-zinc-600 dark:hover:bg-white/5 dark:hover:text-zinc-100"
+                      className="text-zinc-500 hover:bg-black/4 hover:text-zinc-900 disabled:opacity-35 disabled:hover:bg-transparent dark:text-zinc-600 dark:hover:bg-white/5 dark:hover:text-zinc-100 dark:disabled:hover:bg-transparent"
+                      disabled={!canNavigateForward}
+                      onClick={() => void navigateForward()}
                       size="icon-sm"
+                      title="Forward"
                       variant="ghost"
                     >
                       <ChevronDown className="size-4 -rotate-90" />
                     </Button>
                     <Button
                       className="text-zinc-500 hover:bg-black/4 hover:text-zinc-900 dark:text-zinc-600 dark:hover:bg-white/5 dark:hover:text-zinc-100"
-                      onClick={startNewChat}
+                      onClick={() => startNewChat()}
                       size="icon-sm"
                       title="New chat"
                       variant="ghost"
@@ -1091,7 +1486,7 @@ export function App() {
                 <RuntimeBadge status={runtimeStatus} />
                 {!runtimeStatus?.running && (
                   <Button
-                    className="border border-black/8 bg-black/4 hover:bg-black/8 dark:border-white/8 dark:bg-white/6 dark:hover:bg-white/10"
+                    className="border border-black/6 bg-[#ebe5da] text-zinc-700 hover:bg-[#e4ddcf] dark:border-white/8 dark:bg-white/6 dark:text-zinc-100 dark:hover:bg-white/10"
                     onClick={startRuntime}
                     size="sm"
                     variant="secondary"
@@ -1117,7 +1512,7 @@ export function App() {
                         {message.role === "assistant" ? (
                           <AssistantMessageParts message={message} />
                         ) : (
-                          <MessageResponse>{message.content}</MessageResponse>
+                          <UserMessageParts message={message} />
                         )}
                       </MessageContent>
                     </Message>
@@ -1133,14 +1528,23 @@ export function App() {
                   </h1>
                   <PromptBox
                     chatStatus={chatStatus}
+                    chooseWorkspace={chooseWorkspace}
+                    clearWorkspace={clearWorkspace}
                     input={input}
                     modelLabel={selectedModelLabel}
                     modelOptions={modelOptions}
+                    permissionMode={permissionMode}
+                    planMode={planMode}
                     runtimeCopy={runtimeCopy}
+                    setPermissionMode={changePermissionMode}
+                    setPlanMode={changePlanMode}
                     setModel={changeModel}
                     setInput={setInput}
+                    selectWorkspace={selectWorkspace}
                     submitPrompt={submitPrompt}
-                    value={model}
+                    switchWorkspaceBranch={switchWorkspaceBranch}
+                    value={effectiveModel}
+                    workspaceContext={workspaceContext}
                   />
                   <IntegrationCards />
                 </div>
@@ -1151,14 +1555,23 @@ export function App() {
               <div className="mx-auto w-full max-w-3xl px-6 pb-6">
                 <PromptBox
                   chatStatus={chatStatus}
+                  chooseWorkspace={chooseWorkspace}
+                  clearWorkspace={clearWorkspace}
                   input={input}
                   modelLabel={selectedModelLabel}
                   modelOptions={modelOptions}
+                  permissionMode={permissionMode}
+                  planMode={planMode}
                   runtimeCopy={runtimeCopy}
+                  setPermissionMode={changePermissionMode}
+                  setPlanMode={changePlanMode}
                   setModel={changeModel}
                   setInput={setInput}
+                  selectWorkspace={selectWorkspace}
                   submitPrompt={submitPrompt}
-                  value={model}
+                  switchWorkspaceBranch={switchWorkspaceBranch}
+                  value={effectiveModel}
+                  workspaceContext={workspaceContext}
                 />
               </div>
             )}
@@ -1169,98 +1582,530 @@ export function App() {
   );
 }
 
+function SidebarSessionGroup({
+  activeSessionId,
+  loadSession,
+  sessions,
+  title,
+}: {
+  activeSessionId: string | null;
+  loadSession: (session: SidebarSession) => Promise<void>;
+  sessions: SidebarSession[];
+  title: string;
+}) {
+  return (
+    <section>
+      <div className="mb-2 flex items-center justify-between px-1 text-sm text-zinc-500 dark:text-zinc-500/90">
+        <span className="min-w-0 truncate">{title}</span>
+        <Pencil className="size-3.5 shrink-0 text-zinc-400 dark:text-zinc-500/90" />
+      </div>
+      <div className="space-y-1.5">
+        {sessions.length === 0 ? (
+          <div className="px-3 py-3 text-zinc-500 dark:text-zinc-500/90">
+            No chats yet
+          </div>
+        ) : (
+          sessions.map((session) => (
+            <button
+              className={cn(
+                "flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left transition",
+                session.id === activeSessionId
+                  ? "bg-black/6 text-zinc-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] dark:bg-[#2a2c31] dark:text-zinc-100 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
+                  : "text-zinc-700 hover:bg-black/4 dark:text-zinc-200 dark:hover:bg-white/3"
+              )}
+              key={`${session.workspacePath ?? "local"}-${session.id}`}
+              onClick={() => {
+                void loadSession(session);
+              }}
+              type="button"
+            >
+              <span className="min-w-0 truncate font-medium">
+                {session.title || "Untitled chat"}
+              </span>
+              <span className="shrink-0 text-xs text-zinc-400 dark:text-zinc-500/90">
+                {formatRelativeTime(session.updatedAt)}
+              </span>
+            </button>
+          ))
+        )}
+      </div>
+    </section>
+  );
+}
+
+function SidebarProjectGroup({
+  activeSessionId,
+  collapsed,
+  isActiveProject,
+  loadSession,
+  sessions,
+  title,
+  toggleCollapsed,
+  workspacePath,
+}: {
+  activeSessionId: string | null;
+  collapsed: boolean;
+  isActiveProject: boolean;
+  loadSession: (session: SidebarSession) => Promise<void>;
+  sessions: SidebarSession[];
+  title: string;
+  toggleCollapsed: () => void;
+  workspacePath: string | null;
+}) {
+  if (!workspacePath) {
+    return null;
+  }
+
+  return (
+    <section className="space-y-1">
+      <button
+        className={cn(
+          "flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-left transition hover:bg-black/4 dark:hover:bg-white/4",
+          isActiveProject
+            ? "text-zinc-900 dark:text-zinc-100"
+            : "text-zinc-700 dark:text-zinc-200"
+        )}
+        onClick={toggleCollapsed}
+        title={workspacePath}
+        type="button"
+      >
+        {collapsed
+          ? <Folder className="size-4 shrink-0 text-zinc-400 dark:text-zinc-400/90" />
+          : <FolderOpen className="size-4 shrink-0 text-zinc-400 dark:text-zinc-400/90" />
+        }
+        <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
+        <ChevronDown
+          className={cn(
+            "size-3.5 shrink-0 text-zinc-400 transition-transform dark:text-zinc-500/90",
+            collapsed && "-rotate-90"
+          )}
+        />
+      </button>
+      {!collapsed && (
+        <div className="space-y-1 pl-7">
+          {sessions.map((session) => (
+            <button
+              className={cn(
+                "flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl px-4 py-2.5 text-left transition",
+                session.id === activeSessionId
+                  ? "bg-black/6 text-zinc-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] dark:bg-[#2a2c31] dark:text-zinc-100 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
+                  : "text-zinc-700 hover:bg-black/4 dark:text-zinc-200 dark:hover:bg-white/3"
+              )}
+              key={`${session.workspacePath ?? "local"}-${session.id}`}
+              onClick={() => {
+                void loadSession(session);
+              }}
+              type="button"
+            >
+              <span className="min-w-0 truncate font-medium">
+                {session.title || "Untitled chat"}
+              </span>
+              <span className="shrink-0 text-xs text-zinc-400 dark:text-zinc-500/90">
+                {formatRelativeTime(session.updatedAt)}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function PromptBox({
   chatStatus,
+  chooseWorkspace,
+  clearWorkspace,
   input,
   modelLabel,
   modelOptions,
+  permissionMode,
+  planMode,
   runtimeCopy,
+  setPermissionMode,
+  setPlanMode,
   setModel,
   setInput,
+  selectWorkspace,
   submitPrompt,
+  switchWorkspaceBranch,
   value,
+  workspaceContext,
 }: {
   chatStatus: "ready" | "submitted";
+  chooseWorkspace: () => Promise<void>;
+  clearWorkspace: () => Promise<void>;
   input: string;
   modelLabel: string;
   modelOptions: ModelOption[];
+  permissionMode: PermissionMode;
+  planMode: boolean;
   runtimeCopy: string;
+  setPermissionMode: (value: PermissionMode) => void;
+  setPlanMode: (value: boolean) => void;
   setModel: (value: string) => void;
   setInput: (value: string) => void;
+  selectWorkspace: (workspacePath: string) => Promise<void>;
   submitPrompt: (message: PromptInputMessage) => Promise<void>;
+  switchWorkspaceBranch: (branch: string) => Promise<void>;
   value: string;
+  workspaceContext: WorkspaceContext;
 }) {
+  const permissionLabel = permissionOptions[permissionMode].label;
+  const PermissionIcon = permissionOptions[permissionMode].icon;
+
   return (
-    <div className="overflow-hidden rounded-[28px] border border-black/7 bg-white shadow-[0_22px_50px_-30px_rgba(15,23,42,0.24)] dark:border-white/6 dark:bg-[#1d1f23] dark:shadow-none">
+    <div className="overflow-hidden rounded-[28px] border border-black/6 bg-[#fffdf9] shadow-[0_16px_40px_-28px_rgba(15,23,42,0.16)] dark:border-white/5 dark:bg-[#1d1f23] dark:shadow-none">
       <PromptInput
+        accept="image/*,.csv,.json,.md,.pdf,.txt"
         className="rounded-none border-0 bg-transparent shadow-none"
+        multiple
         onSubmit={submitPrompt}
       >
         <PromptInputTextarea
-          className="min-h-24 bg-transparent px-5 py-4 text-base placeholder:text-zinc-500 dark:placeholder:text-zinc-500"
+          className="min-h-16 bg-transparent px-5 py-3 text-base placeholder:text-zinc-400 dark:placeholder:text-zinc-500"
           onChange={(event) => setInput(event.target.value)}
           placeholder="Ask Glass anything. @ to use plugins or mention files"
           value={input}
         />
-        <PromptInputFooter className="bg-transparent px-4 py-3">
+        <PromptAttachments />
+        <PromptInputFooter className="bg-transparent px-4 py-2.5">
           <PromptInputTools className="gap-2">
-            <PromptInputButton
-              className="text-zinc-500 hover:bg-black/4 dark:text-zinc-400 dark:hover:bg-white/6"
-              type="button"
-              variant="ghost"
-            >
-              <Plus className="size-4" />
-            </PromptInputButton>
-            <PromptInputButton
-              className="text-zinc-600 hover:bg-black/4 dark:text-zinc-300 dark:hover:bg-white/6"
-              type="button"
-              variant="ghost"
-            >
-              <Bot className="size-4" />
-              Default permissions
-              <ChevronDown className="size-3" />
-            </PromptInputButton>
+            <PromptInputActionMenu>
+              <PromptInputActionMenuTrigger
+                className="text-zinc-500 hover:bg-black/5 dark:text-zinc-400 dark:hover:bg-white/6"
+                type="button"
+                variant="ghost"
+              >
+                <Plus className="size-4" />
+              </PromptInputActionMenuTrigger>
+              <PromptInputActionMenuContent className="w-64 rounded-2xl border-black/8 bg-[#fffdf9] p-2 shadow-xl dark:border-white/8 dark:bg-[#2a2b2f]">
+                <PromptInputActionAddAttachments
+                  className="gap-3 rounded-xl px-3 py-2.5 text-sm"
+                  label="Add photos & files"
+                />
+                <div className="my-1 border-t border-black/6 dark:border-white/8" />
+                <PromptInputActionMenuItem
+                  className="gap-3 rounded-xl px-3 py-2.5 text-sm"
+                  onSelect={(event) => {
+                    event.preventDefault();
+                    setPlanMode(!planMode);
+                  }}
+                >
+                  <ListChecks className="size-4" />
+                  <span className="flex-1">Plan mode</span>
+                  <span
+                    className={cn(
+                      "flex h-5 w-9 items-center rounded-full border p-0.5 transition-colors",
+                      planMode
+                        ? "border-zinc-900 bg-zinc-900 dark:border-zinc-100 dark:bg-zinc-100"
+                        : "border-zinc-300 bg-zinc-200 dark:border-white/10 dark:bg-white/10"
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "size-4 rounded-full bg-white transition-transform dark:bg-zinc-950",
+                        planMode && "translate-x-4"
+                      )}
+                    />
+                  </span>
+                </PromptInputActionMenuItem>
+                <PromptInputActionMenuItem
+                  className="gap-3 rounded-xl px-3 py-2.5 text-sm"
+                  disabled
+                >
+                  <Blocks className="size-4" />
+                  <span className="flex-1">Plugins</span>
+                  <ChevronDown className="size-4 -rotate-90 opacity-60" />
+                </PromptInputActionMenuItem>
+              </PromptInputActionMenuContent>
+            </PromptInputActionMenu>
+            {planMode && (
+              <PromptInputButton
+                className="bg-[#ece5d8] text-zinc-900 hover:bg-[#e5dccb] dark:bg-white/8 dark:text-zinc-100 dark:hover:bg-white/10"
+                onClick={() => setPlanMode(false)}
+                type="button"
+                variant="ghost"
+              >
+                <ListChecks className="size-4" />
+                Plan
+              </PromptInputButton>
+            )}
+            <PromptInputActionMenu>
+              <PromptInputActionMenuTrigger
+                className="text-zinc-700 hover:bg-black/5 dark:text-zinc-300 dark:hover:bg-white/6"
+                type="button"
+                variant="ghost"
+              >
+                <PermissionIcon className="size-4" />
+                {permissionLabel}
+                <ChevronDown className="size-3" />
+              </PromptInputActionMenuTrigger>
+              <PromptInputActionMenuContent className="w-72 rounded-2xl border-black/8 bg-[#fffdf9] p-2 shadow-xl dark:border-white/8 dark:bg-[#2a2b2f]">
+                {(Object.keys(permissionOptions) as PermissionMode[]).map(
+                  (option) => {
+                    const OptionIcon = permissionOptions[option].icon;
+
+                    return (
+                    <PromptInputActionMenuItem
+                      className="items-start gap-3 rounded-xl px-3 py-2.5 text-sm"
+                      key={option}
+                      onSelect={() => setPermissionMode(option)}
+                    >
+                      <OptionIcon className="mt-0.5 size-4" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-medium">
+                          {permissionOptions[option].label}
+                        </span>
+                        <span className="block text-xs text-zinc-500 dark:text-zinc-400">
+                          {permissionOptions[option].description}
+                        </span>
+                      </span>
+                      {permissionMode === option && (
+                        <Check className="mt-0.5 size-4 text-zinc-900 dark:text-zinc-100" />
+                      )}
+                    </PromptInputActionMenuItem>
+                    );
+                  }
+                )}
+              </PromptInputActionMenuContent>
+            </PromptInputActionMenu>
           </PromptInputTools>
           <div className="flex items-center gap-2">
-            <PromptInputSelect onValueChange={setModel} value={value}>
-              <PromptInputSelectTrigger className="h-9 w-auto min-w-[142px] rounded-xl px-3 text-zinc-600 shadow-none focus:ring-0 dark:text-zinc-300">
-                <span className="truncate">{modelLabel}</span>
-              </PromptInputSelectTrigger>
-              <PromptInputSelectContent align="end">
+            <PromptInputActionMenu>
+              <PromptInputActionMenuTrigger
+                className="h-9 w-auto max-w-48 rounded-xl bg-[#f7f2e8] px-3 text-zinc-700 shadow-none hover:bg-[#efe7da] dark:bg-transparent dark:text-zinc-300 dark:hover:bg-white/6"
+                type="button"
+                variant="ghost"
+              >
+                <span className="truncate text-left">{modelLabel}</span>
+                <ChevronDown className="size-3" />
+              </PromptInputActionMenuTrigger>
+              <PromptInputActionMenuContent className="w-56 rounded-2xl border-black/8 bg-[#fffdf9] p-2 shadow-xl dark:border-white/8 dark:bg-[#2a2b2f]">
                 {modelOptions.map((option) => (
-                  <PromptInputSelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </PromptInputSelectItem>
+                  <PromptInputActionMenuItem
+                    className="gap-2 rounded-xl px-3 py-2 text-sm"
+                    key={option.value}
+                    onSelect={() => setModel(option.value)}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                    {value === option.value && <Check className="size-4" />}
+                  </PromptInputActionMenuItem>
                 ))}
-              </PromptInputSelectContent>
-            </PromptInputSelect>
-            <PromptInputSubmit
-              className="rounded-full bg-zinc-900 text-zinc-50 hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
-              disabled={!input.trim() || chatStatus !== "ready"}
-              status={chatStatus}
-            >
-              <ArrowUp className="size-4" />
-            </PromptInputSubmit>
+              </PromptInputActionMenuContent>
+            </PromptInputActionMenu>
+            <PromptSubmitButton chatStatus={chatStatus} input={input} />
           </div>
         </PromptInputFooter>
       </PromptInput>
-      <div className="flex items-center gap-4 border-t border-black/6 bg-zinc-50 px-5 py-3 text-sm text-zinc-500 dark:border-white/6 dark:bg-[#18191d] dark:text-zinc-500">
-        <span className="flex items-center gap-1.5">
-          <Folder className="size-4" />
-          Work in glass-demo
-          <ChevronDown className="size-3" />
-        </span>
-        <span className="flex items-center gap-1.5">
-          <GitBranch className="size-4" />
-          main
-          <ChevronDown className="size-3" />
-        </span>
+      <div className="flex items-center gap-4 border-t border-black/6 bg-[#f0e9dd] px-5 py-3 text-sm text-zinc-600 dark:border-white/5 dark:bg-[#1a1b1f] dark:text-zinc-500">
+        <WorkspaceMenu
+          chooseWorkspace={chooseWorkspace}
+          clearWorkspace={clearWorkspace}
+          selectWorkspace={selectWorkspace}
+          workspaceContext={workspaceContext}
+        />
+        {workspaceContext.hasWorkspace && workspaceContext.isGitRepo && (
+          <PromptInputActionMenu>
+            <PromptInputActionMenuTrigger
+              className="h-auto rounded-lg px-1 py-0.5 text-zinc-600 hover:bg-black/5 dark:text-zinc-500 dark:hover:bg-white/6"
+              type="button"
+              variant="ghost"
+            >
+              <GitBranch className="size-4" />
+              <span>{workspaceContext.branch ?? "detached"}</span>
+              <ChevronDown className="size-3" />
+            </PromptInputActionMenuTrigger>
+            <PromptInputActionMenuContent className="max-h-72 w-56 overflow-y-auto rounded-2xl border-black/8 bg-[#fbfaf7] p-2 shadow-xl dark:border-white/8 dark:bg-[#2a2b2f]">
+              {workspaceContext.branches.map((branch) => (
+                <PromptInputActionMenuItem
+                  className="gap-2 rounded-xl px-3 py-2 text-sm"
+                  key={branch}
+                  onSelect={() => void switchWorkspaceBranch(branch)}
+                >
+                  <GitBranch className="size-4" />
+                  <span className="min-w-0 flex-1 truncate">{branch}</span>
+                  {workspaceContext.branch === branch && <Check className="size-4" />}
+                </PromptInputActionMenuItem>
+              ))}
+            </PromptInputActionMenuContent>
+          </PromptInputActionMenu>
+        )}
         <span className="ml-auto flex items-center gap-1.5 text-xs">
           <Bot className="size-3.5" />
           {runtimeCopy}
           <ChevronDown className="size-3" />
         </span>
       </div>
+    </div>
+  );
+}
+
+function WorkspaceMenu({
+  chooseWorkspace,
+  clearWorkspace,
+  selectWorkspace,
+  workspaceContext,
+}: {
+  chooseWorkspace: () => Promise<void>;
+  clearWorkspace: () => Promise<void>;
+  selectWorkspace: (workspacePath: string) => Promise<void>;
+  workspaceContext: WorkspaceContext;
+}) {
+  const [search, setSearch] = useState("");
+  const filteredWorkspaces = workspaceContext.recentWorkspaces.filter((workspace) =>
+    `${workspace.name} ${workspace.path}`
+      .toLowerCase()
+      .includes(search.trim().toLowerCase())
+  );
+
+  return (
+    <PromptInputActionMenu>
+      <PromptInputActionMenuTrigger
+        className="h-auto min-w-0 rounded-xl px-0 py-1.5 text-zinc-600 hover:bg-transparent dark:text-zinc-500 dark:hover:bg-transparent"
+        title={workspaceContext.path ?? undefined}
+        type="button"
+        variant="ghost"
+      >
+        <Folder
+          className={cn(
+            "size-4",
+            workspaceContext.hasWorkspace && "text-zinc-700 dark:text-zinc-300"
+          )}
+        />
+        <span className="truncate">
+          {workspaceContext.hasWorkspace
+            ? `Work in ${workspaceContext.name}`
+            : "Work locally"}
+        </span>
+        <ChevronDown className="size-3" />
+      </PromptInputActionMenuTrigger>
+      <PromptInputActionMenuContent className="w-80 rounded-2xl border-black/8 bg-[#fffdf9] p-2 shadow-xl dark:border-white/8 dark:bg-[#2a2b2f]">
+        <div className="mb-2 flex items-center gap-2 rounded-xl bg-black/4 px-3 py-2 text-zinc-500 dark:bg-white/6 dark:text-zinc-400">
+          <Search className="size-4 shrink-0" />
+          <Input
+            className="h-6 border-0 bg-transparent! px-0 py-0 text-sm text-zinc-700 shadow-none outline-none ring-0 placeholder:text-zinc-500 focus-visible:ring-0 dark:bg-transparent! dark:text-zinc-100 dark:placeholder:text-zinc-400"
+            onChange={(event) => setSearch(event.target.value)}
+            onKeyDown={(event) => event.stopPropagation()}
+            placeholder="Search workspaces"
+            value={search}
+          />
+        </div>
+        {filteredWorkspaces.length > 0 && (
+          <div className="mt-1">
+            {filteredWorkspaces.map((workspace) => (
+              <PromptInputActionMenuItem
+                className="gap-3 rounded-xl px-3 py-2.5 text-sm"
+                key={workspace.path}
+                onSelect={() => void selectWorkspace(workspace.path)}
+              >
+                <Folder className="size-4" />
+                <span className="min-w-0 flex-1 truncate">{workspace.name}</span>
+                {workspaceContext.path === workspace.path && (
+                  <Check className="size-4" />
+                )}
+              </PromptInputActionMenuItem>
+            ))}
+          </div>
+        )}
+        <div className="my-1 border-t border-black/6 dark:border-white/8" />
+        <PromptInputActionMenuItem
+          className="gap-3 rounded-xl px-3 py-2.5 text-sm"
+          onSelect={() => void chooseWorkspace()}
+        >
+          <Plus className="size-4" />
+          Add workspace folder
+        </PromptInputActionMenuItem>
+        <PromptInputActionMenuItem
+          className="gap-3 rounded-xl px-3 py-2.5 text-sm"
+          onSelect={() => void clearWorkspace()}
+        >
+          <X className="size-4" />
+          Don&apos;t work in a workspace
+        </PromptInputActionMenuItem>
+      </PromptInputActionMenuContent>
+    </PromptInputActionMenu>
+  );
+}
+
+function PromptAttachments() {
+  const attachments = usePromptInputAttachments();
+
+  if (attachments.files.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="flex flex-wrap gap-2 px-4 pb-3">
+      {attachments.files.map((file) => (
+        <span
+          className="inline-flex max-w-52 items-center gap-2 rounded-full border border-black/8 bg-black/4 px-3 py-1.5 text-xs text-zinc-600 dark:border-white/8 dark:bg-white/6 dark:text-zinc-300"
+          key={file.id}
+        >
+          <span className="truncate">
+            {file.filename ?? file.mediaType ?? "Attached file"}
+          </span>
+          <button
+            aria-label="Remove attachment"
+            className="rounded-full p-0.5 text-zinc-500 hover:bg-black/8 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-zinc-100"
+            onClick={() => attachments.remove(file.id)}
+            type="button"
+          >
+            <X className="size-3" />
+          </button>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function PromptSubmitButton({
+  chatStatus,
+  input,
+}: {
+  chatStatus: "ready" | "submitted";
+  input: string;
+}) {
+  const attachments = usePromptInputAttachments();
+
+  return (
+    <PromptInputSubmit
+      className="rounded-full bg-zinc-900 text-zinc-50 hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
+      disabled={
+        (!input.trim() && attachments.files.length === 0) || chatStatus !== "ready"
+      }
+      status={chatStatus}
+    >
+      <ArrowUp className="size-4" />
+    </PromptInputSubmit>
+  );
+}
+
+function AttachmentChips({ attachments }: { attachments?: ChatAttachment[] }) {
+  if (!attachments?.length) {
+    return null;
+  }
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {attachments.map((file) => (
+        <span
+          className="inline-flex max-w-52 items-center gap-2 rounded-full border border-black/8 bg-black/4 px-3 py-1.5 text-xs text-zinc-600 dark:border-white/8 dark:bg-white/6 dark:text-zinc-300"
+          key={`${file.filename ?? "file"}-${file.url.slice(0, 32)}`}
+        >
+          <span className="truncate">
+            {file.filename ?? file.mediaType ?? "Attached file"}
+          </span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function UserMessageParts({ message }: { message: ChatMessage }) {
+  return (
+    <div className="grid gap-2">
+      <AttachmentChips attachments={message.attachments} />
+      {message.content ? <MessageResponse>{message.content}</MessageResponse> : null}
     </div>
   );
 }
@@ -1306,15 +2151,15 @@ function IntegrationCards() {
     <div className="mt-9 grid grid-cols-4 gap-3">
       {integrations.map((item) => (
         <Card
-          className="min-h-36 border-black/7 bg-white transition hover:bg-zinc-50 dark:border-white/6 dark:bg-[#1b1c20] dark:hover:bg-[#1f2025]"
+          className="min-h-36 border-black/6 bg-[#fffdf9] shadow-[0_10px_24px_-22px_rgba(15,23,42,0.12)] transition hover:bg-[#faf6ef] dark:border-white/6 dark:bg-[#1b1c20] dark:hover:bg-[#1f2025] dark:shadow-none"
           key={item.title}
         >
           <CardHeader>
-            <item.icon className="mb-3 size-5 text-zinc-500 dark:text-zinc-300" />
+            <item.icon className="mb-3 size-5 text-zinc-600 dark:text-zinc-300" />
             <CardTitle className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
               {item.title}
             </CardTitle>
-            <CardDescription className="text-sm leading-relaxed text-zinc-500 dark:text-zinc-400">
+            <CardDescription className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
               {item.description}
             </CardDescription>
           </CardHeader>

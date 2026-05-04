@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { access } from "node:fs/promises";
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import { createOpencodeClient } from "@opencode-ai/sdk/v2/client";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
@@ -15,6 +15,36 @@ let opencodePort;
 let opencodeLogs = [];
 let opencodeEventAbortController;
 let opencodeEventLoop;
+let activeWorkspacePath = workspaceRoot;
+let recentWorkspacePaths = [workspaceRoot];
+const sessionPermissionModes = new Map();
+
+const knownPermissions = [
+  "read",
+  "list",
+  "glob",
+  "grep",
+  "lsp",
+  "edit",
+  "bash",
+  "task",
+  "external_directory",
+  "todowrite",
+  "question",
+  "webfetch",
+  "websearch",
+  "doom_loop",
+  "skill",
+];
+
+const readOnlyPermissions = ["read", "list", "glob", "grep", "lsp"];
+const autoReviewAllowedPermissions = [
+  ...readOnlyPermissions,
+  "edit",
+  "todowrite",
+  "webfetch",
+  "websearch",
+];
 
 function getOpencodeUrl() {
   return opencodePort ? `http://127.0.0.1:${opencodePort}` : null;
@@ -113,6 +143,171 @@ async function checkOpencodeInstalled() {
       });
     });
   });
+}
+
+function getWorkspaceDirectory() {
+  return activeWorkspacePath ?? getLocalDirectory();
+}
+
+function getLocalDirectory() {
+  return app.getPath("home");
+}
+
+function rememberWorkspace(workspacePath) {
+  recentWorkspacePaths = [
+    workspacePath,
+    ...recentWorkspacePaths.filter((recentPath) => recentPath !== workspacePath),
+  ].slice(0, 8);
+}
+
+async function setActiveWorkspace(workspacePath) {
+  activeWorkspacePath = workspacePath;
+
+  if (activeWorkspacePath) {
+    rememberWorkspace(activeWorkspacePath);
+  }
+
+  sessionPermissionModes.clear();
+  const context = await getWorkspaceContext();
+  mainWindow?.webContents.send("workspace:changed", context);
+  return context;
+}
+
+function gitOutput(args, cwd = getWorkspaceDirectory()) {
+  return new Promise((resolve, reject) => {
+    execFile("git", args, { cwd, timeout: 3000 }, (error, stdout) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+
+      resolve(stdout.trim());
+    });
+  });
+}
+
+async function isGitRepo(directory = getWorkspaceDirectory()) {
+  try {
+    return (await gitOutput(["rev-parse", "--is-inside-work-tree"], directory)) === "true";
+  } catch {
+    return false;
+  }
+}
+
+async function getCurrentBranch(directory = getWorkspaceDirectory()) {
+  if (!(await isGitRepo(directory))) {
+    return null;
+  }
+
+  try {
+    const branch = await gitOutput(["rev-parse", "--abbrev-ref", "HEAD"], directory);
+
+    if (branch && branch !== "HEAD") {
+      return branch;
+    }
+
+    return await gitOutput(["rev-parse", "--short", "HEAD"], directory);
+  } catch {
+    return null;
+  }
+}
+
+async function listBranches(directory = getWorkspaceDirectory()) {
+  if (!(await isGitRepo(directory))) {
+    return [];
+  }
+
+  try {
+    const output = await gitOutput(["branch", "--format=%(refname:short)"], directory);
+    return output
+      .split("\n")
+      .map((branch) => branch.trim())
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+async function getWorkspaceContext() {
+  const workspacePath = activeWorkspacePath;
+  const directory = getWorkspaceDirectory();
+  const gitRepo = Boolean(workspacePath) && (await isGitRepo(directory));
+
+  return {
+    hasWorkspace: Boolean(workspacePath),
+    name: workspacePath ? path.basename(workspacePath) : "Local",
+    path: workspacePath,
+    isGitRepo: gitRepo,
+    branch: gitRepo ? await getCurrentBranch(directory) : null,
+    branches: gitRepo ? await listBranches(directory) : [],
+    recentWorkspaces: recentWorkspacePaths.map((recentPath) => ({
+      name: path.basename(recentPath),
+      path: recentPath,
+    })),
+  };
+}
+
+async function chooseWorkspace() {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    defaultPath: getWorkspaceDirectory(),
+    properties: ["openDirectory"],
+    title: "Choose workspace folder",
+  });
+
+  if (result.canceled || !result.filePaths[0]) {
+    return getWorkspaceContext();
+  }
+
+  return setActiveWorkspace(result.filePaths[0]);
+}
+
+async function selectWorkspace(_event, workspacePath) {
+  const selectedPath = String(workspacePath ?? "").trim();
+
+  if (!selectedPath || !(await pathExists(selectedPath))) {
+    throw new Error("That workspace folder could not be found.");
+  }
+
+  return setActiveWorkspace(selectedPath);
+}
+
+async function clearWorkspace() {
+  return setActiveWorkspace(null);
+}
+
+async function hasUncommittedChanges(directory = getWorkspaceDirectory()) {
+  if (!(await isGitRepo(directory))) {
+    return false;
+  }
+
+  return Boolean(await gitOutput(["status", "--porcelain"], directory));
+}
+
+async function switchWorkspaceBranch(_event, branch) {
+  const directory = getWorkspaceDirectory();
+  const branchName = String(branch ?? "").trim();
+
+  if (!branchName) {
+    throw new Error("Choose a branch first.");
+  }
+
+  if (!(await isGitRepo(directory))) {
+    throw new Error("The selected workspace is not a git repository.");
+  }
+
+  const branches = await listBranches(directory);
+
+  if (!branches.includes(branchName)) {
+    throw new Error(`Branch '${branchName}' was not found in this workspace.`);
+  }
+
+  if (await hasUncommittedChanges(directory)) {
+    throw new Error("Commit or stash local changes before switching branches.");
+  }
+
+  await gitOutput(["checkout", branchName], directory);
+  mainWindow?.webContents.send("workspace:changed", await getWorkspaceContext());
+  return getWorkspaceContext();
 }
 
 function getFreePort() {
@@ -231,6 +426,19 @@ function normalizeEventPayload(payload) {
           messageID: payload.data.messageID,
           partID: payload.data.partID,
         };
+      case "permission.asked.1":
+        return {
+          type: "permission.asked",
+          sessionID: payload.data.sessionID,
+          request: payload.data,
+        };
+      case "permission.replied.1":
+        return {
+          type: "permission.replied",
+          sessionID: payload.data.sessionID,
+          requestID: payload.data.requestID,
+          reply: payload.data.reply,
+        };
       default:
         return null;
     }
@@ -277,6 +485,19 @@ function normalizeEventPayload(payload) {
         type: "session.idle",
         sessionID: payload.properties.sessionID,
       };
+    case "permission.asked":
+      return {
+        type: "permission.asked",
+        sessionID: payload.properties.sessionID,
+        request: payload.properties,
+      };
+    case "permission.replied":
+      return {
+        type: "permission.replied",
+        sessionID: payload.properties.sessionID,
+        requestID: payload.properties.requestID,
+        reply: payload.properties.reply,
+      };
     default:
       return null;
   }
@@ -302,13 +523,17 @@ async function ensureEventSubscription() {
           break;
         }
 
-        if (event.directory !== workspaceRoot) {
+        if (event.directory !== getWorkspaceDirectory()) {
           continue;
         }
 
         const normalized = normalizeEventPayload(event.payload);
 
         if (normalized) {
+          if (normalized.type === "permission.asked") {
+            void handlePermissionRequest(client, normalized.request);
+          }
+
           sendOpencodeEvent(normalized);
         }
       }
@@ -551,11 +776,152 @@ function toolSummariesFromParts(parts = []) {
   return [...latestById.values()];
 }
 
-function sessionSummary(session) {
+function attachmentsFromParts(parts = []) {
+  return parts
+    .filter((part) => part.type === "file" && typeof part.url === "string")
+    .map((part) => ({
+      filename: part.filename,
+      mediaType: part.mime ?? "application/octet-stream",
+      url: part.url,
+    }));
+}
+
+function permissionRule(permission, action) {
+  return {
+    permission,
+    pattern: "*",
+    action,
+  };
+}
+
+function normalizePermissionMode(mode) {
+  if (mode === "auto-review" || mode === "full-access") {
+    return mode;
+  }
+
+  return "default";
+}
+
+function permissionRulesForMode(mode) {
+  const normalizedMode = normalizePermissionMode(mode);
+
+  if (normalizedMode === "full-access") {
+    return knownPermissions.map((permission) => permissionRule(permission, "allow"));
+  }
+
+  if (normalizedMode === "auto-review") {
+    return knownPermissions.map((permission) =>
+      permissionRule(
+        permission,
+        autoReviewAllowedPermissions.includes(permission) ? "allow" : "ask"
+      )
+    );
+  }
+
+  return knownPermissions.map((permission) =>
+    permissionRule(
+      permission,
+      readOnlyPermissions.includes(permission) ? "allow" : "ask"
+    )
+  );
+}
+
+function permissionReplyForMode(mode, request) {
+  const normalizedMode = normalizePermissionMode(mode);
+  const permission = request?.permission;
+
+  if (normalizedMode === "full-access") {
+    return "always";
+  }
+
+  if (normalizedMode === "auto-review") {
+    return autoReviewAllowedPermissions.includes(permission) ? "once" : "reject";
+  }
+
+  return readOnlyPermissions.includes(permission) ? "always" : "reject";
+}
+
+async function handlePermissionRequest(client, request) {
+  if (!request?.id) {
+    return;
+  }
+
+  const mode = sessionPermissionModes.get(request.sessionID) ?? "default";
+  const reply = permissionReplyForMode(mode, request);
+  const message =
+    reply === "reject"
+      ? `Glass ${mode} mode denied ${request.permission}. Choose Full access to allow it.`
+      : undefined;
+
+  const result = await client.permission.reply({
+    requestID: request.id,
+    directory: getWorkspaceDirectory(),
+    reply,
+    message,
+  });
+
+  if (result.error) {
+    appendLog(
+      "glass",
+      `Failed to reply to ${request.permission} permission: ${formatError(result.error)}`
+    );
+    return;
+  }
+
+  appendLog("glass", `${mode} permissions replied ${reply} to ${request.permission}.`);
+}
+
+function safePromptAttachments(attachments = []) {
+  return attachments
+    .filter(
+      (attachment) =>
+        attachment &&
+        typeof attachment.url === "string" &&
+        attachment.url.trim() &&
+        typeof attachment.mediaType === "string" &&
+        attachment.mediaType.trim()
+    )
+    .map((attachment) => ({
+      filename:
+        typeof attachment.filename === "string" && attachment.filename.trim()
+          ? attachment.filename.trim()
+          : undefined,
+      mediaType: attachment.mediaType.trim(),
+      url: attachment.url.trim(),
+    }));
+}
+
+function promptParts(text, attachments = []) {
+  const parts = [];
+
+  if (text) {
+    parts.push({
+      type: "text",
+      text,
+    });
+  }
+
+  for (const attachment of attachments) {
+    parts.push({
+      type: "file",
+      mime: attachment.mediaType,
+      filename: attachment.filename,
+      url: attachment.url,
+    });
+  }
+
+  return parts;
+}
+
+function sessionSummary(session, workspacePath = activeWorkspacePath) {
+  const isLocal = workspacePath === null;
+
   return {
     id: session.id,
     title: session.title,
     updatedAt: session.time?.updated ?? session.time?.created ?? Date.now(),
+    workspaceName: isLocal ? "Chats" : path.basename(workspacePath),
+    workspacePath,
   };
 }
 
@@ -563,8 +929,9 @@ function messageSummary(message) {
   const content = assistantTextFromParts(message.parts);
   const reasoning = reasoningTextFromParts(message.parts);
   const tools = toolSummariesFromParts(message.parts);
+  const attachments = attachmentsFromParts(message.parts);
 
-  if (!content && !reasoning && tools.length === 0) {
+  if (!content && !reasoning && tools.length === 0 && attachments.length === 0) {
     return null;
   }
 
@@ -576,6 +943,7 @@ function messageSummary(message) {
     id: message.info.id,
     role: message.info.role,
     content,
+    attachments,
     reasoning: reasoning || undefined,
     tools,
   };
@@ -617,7 +985,7 @@ async function configureModel(client, settings = {}) {
 
     unwrap(
       await client.config.update({
-        directory: workspaceRoot,
+        directory: getWorkspaceDirectory(),
         config: {
           provider: {
             [providerID]: {
@@ -643,35 +1011,77 @@ async function configureModel(client, settings = {}) {
   return { providerID, modelID };
 }
 
-async function listSessions() {
-  const client = await getReadyClient();
-  const sessions = unwrap(
-    await client.session.list({
-      directory: workspaceRoot,
-      limit: 40,
-      roots: true,
-    }),
-    "Listing sessions"
-  );
+async function listSessionsForDirectory(client, directory, workspacePath) {
+  try {
+    const sessions = unwrap(
+      await client.session.list({
+        directory,
+        limit: 40,
+        roots: true,
+      }),
+      "Listing sessions"
+    );
 
-  return sessions
-    .map(sessionSummary)
-    .sort((a, b) => b.updatedAt - a.updatedAt);
+    return sessions
+      .map((session) => sessionSummary(session, workspacePath))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  } catch (error) {
+    appendLog("glass", `Could not list sessions for ${directory}: ${formatError(error)}`);
+    return [];
+  }
 }
 
-async function loadSession(_event, sessionID) {
+async function listSessions() {
+  const client = await getReadyClient();
+  const sessionGroups = [];
+  const workspacePaths = [
+    activeWorkspacePath,
+    ...recentWorkspacePaths,
+  ].filter(Boolean);
+  const uniqueWorkspacePaths = [...new Set(workspacePaths)];
+
+  for (const workspacePath of uniqueWorkspacePaths) {
+    sessionGroups.push(
+      ...(await listSessionsForDirectory(
+        client,
+        workspacePath,
+        workspacePath
+      ))
+    );
+  }
+
+  sessionGroups.push(
+    ...(await listSessionsForDirectory(client, getLocalDirectory(), null))
+  );
+
+  return sessionGroups.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+async function loadSession(_event, payload) {
+  const sessionID =
+    typeof payload === "string" ? payload : String(payload?.sessionID ?? "");
+  const workspacePath =
+    typeof payload === "object" && "workspacePath" in payload
+      ? payload.workspacePath
+      : activeWorkspacePath;
+
+  if (!sessionID) {
+    throw new Error("Choose a chat session first.");
+  }
+
+  await setActiveWorkspace(workspacePath ?? null);
   const client = await getReadyClient();
   const session = unwrap(
     await client.session.get({
       sessionID,
-      directory: workspaceRoot,
+      directory: getWorkspaceDirectory(),
     }),
     "Loading session"
   );
   const messages = unwrap(
     await client.session.messages({
       sessionID,
-      directory: workspaceRoot,
+      directory: getWorkspaceDirectory(),
       limit: 200,
     }),
     "Loading session messages"
@@ -682,15 +1092,19 @@ async function loadSession(_event, sessionID) {
     .filter(Boolean);
 
   return {
-    session: sessionSummary(session),
+    session: sessionSummary(session, activeWorkspacePath),
     messages,
+    workspaceContext: await getWorkspaceContext(),
   };
 }
 
 async function sendPrompt(_event, payload = {}) {
   const text = String(payload.text ?? "").trim();
+  const attachments = safePromptAttachments(payload.attachments);
+  const permissionMode = normalizePermissionMode(payload.permissionMode);
+  const permission = permissionRulesForMode(permissionMode);
 
-  if (!text) {
+  if (!text && attachments.length === 0) {
     throw new Error("Prompt cannot be empty.");
   }
 
@@ -700,23 +1114,32 @@ async function sendPrompt(_event, payload = {}) {
     payload.sessionID ??
     unwrap(
       await client.session.create({
-        directory: workspaceRoot,
-        title: titleFromPrompt(text),
+        directory: getWorkspaceDirectory(),
+        permission,
+        title: titleFromPrompt(text || attachments[0]?.filename || "Attached file"),
       }),
       "Creating opencode session"
     ).id;
 
+  sessionPermissionModes.set(sessionID, permissionMode);
+
+  if (payload.sessionID) {
+    unwrap(
+      await client.session.update({
+        sessionID,
+        directory: getWorkspaceDirectory(),
+        permission,
+      }),
+      "Updating session permissions"
+    );
+  }
+
   const promptResult = await client.session.promptAsync({
       sessionID,
-      directory: workspaceRoot,
+      directory: getWorkspaceDirectory(),
       agent: "build",
       model,
-      parts: [
-        {
-          type: "text",
-          text,
-        },
-      ],
+      parts: promptParts(text, attachments),
     });
 
   if (promptResult.error) {
@@ -733,6 +1156,11 @@ ipcMain.handle("runtime:status", async () => {
   return getRuntimeStatus({ check });
 });
 
+ipcMain.handle("workspace:context", getWorkspaceContext);
+ipcMain.handle("workspace:choose", chooseWorkspace);
+ipcMain.handle("workspace:select", selectWorkspace);
+ipcMain.handle("workspace:clear", clearWorkspace);
+ipcMain.handle("workspace:switchBranch", switchWorkspaceBranch);
 ipcMain.handle("opencode:start", startOpencode);
 ipcMain.handle("opencode:stop", stopOpencode);
 ipcMain.handle("sessions:list", listSessions);
