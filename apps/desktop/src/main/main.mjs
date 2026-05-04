@@ -1151,6 +1151,59 @@ async function sendPrompt(_event, payload = {}) {
   };
 }
 
+async function abortSession(_event, sessionID) {
+  if (!sessionID) {
+    throw new Error("No session ID provided.");
+  }
+
+  const client = await getReadyClient();
+  unwrap(
+    await client.session.abort({
+      sessionID,
+      directory: getWorkspaceDirectory(),
+    }),
+    "Aborting session"
+  );
+}
+
+async function deleteSession(_event, sessionID) {
+  if (!sessionID) {
+    throw new Error("No session ID provided.");
+  }
+
+  const client = await getReadyClient();
+  unwrap(
+    await client.session.delete({
+      sessionID,
+      directory: getWorkspaceDirectory(),
+    }),
+    "Deleting session"
+  );
+}
+
+async function renameSession(_event, payload = {}) {
+  const sessionID = String(payload.sessionID ?? "").trim();
+  const title = String(payload.title ?? "").trim();
+
+  if (!sessionID) {
+    throw new Error("No session ID provided.");
+  }
+
+  if (!title) {
+    throw new Error("Title cannot be empty.");
+  }
+
+  const client = await getReadyClient();
+  unwrap(
+    await client.session.update({
+      sessionID,
+      directory: getWorkspaceDirectory(),
+      title,
+    }),
+    "Renaming session"
+  );
+}
+
 ipcMain.handle("runtime:status", async () => {
   const check = await checkOpencodeInstalled();
   return getRuntimeStatus({ check });
@@ -1165,6 +1218,9 @@ ipcMain.handle("opencode:start", startOpencode);
 ipcMain.handle("opencode:stop", stopOpencode);
 ipcMain.handle("sessions:list", listSessions);
 ipcMain.handle("session:load", loadSession);
+ipcMain.handle("session:abort", abortSession);
+ipcMain.handle("session:delete", deleteSession);
+ipcMain.handle("session:rename", renameSession);
 ipcMain.handle("chat:send", sendPrompt);
 
 app.whenReady().then(() => {

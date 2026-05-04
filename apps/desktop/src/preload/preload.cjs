@@ -13,6 +13,10 @@ contextBridge.exposeInMainWorld("glass", {
   stopOpencode: () => ipcRenderer.invoke("opencode:stop"),
   listSessions: () => ipcRenderer.invoke("sessions:list"),
   loadSession: (sessionID) => ipcRenderer.invoke("session:load", sessionID),
+  abortSession: (sessionID) => ipcRenderer.invoke("session:abort", sessionID),
+  deleteSession: (sessionID) =>
+    ipcRenderer.invoke("session:delete", sessionID),
+  renameSession: (payload) => ipcRenderer.invoke("session:rename", payload),
   sendChatMessage: (payload) => ipcRenderer.invoke("chat:send", payload),
   onOpencodeLog: (callback) => {
     const handler = (_event, log) => callback(log);

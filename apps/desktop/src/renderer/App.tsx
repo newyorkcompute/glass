@@ -23,7 +23,9 @@ import {
   Settings,
   ShieldAlert,
   ShieldCheck,
+  Square,
   Sun,
+  Trash2,
   Workflow,
   X,
   FolderOpen,
@@ -97,6 +99,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandShortcut,
+} from "@/components/ui/command";
 import { cn } from "@/lib/utils";
 import type {
   ChatAttachment,
@@ -541,6 +552,7 @@ export function App() {
   const [input, setInput] = useState("");
   const [chatStatus, setChatStatus] = useState<"ready" | "submitted">("ready");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
   const [provider, setProvider] = useState<ModelProvider>("anthropic");
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState("anthropic/claude-sonnet-4-5");
@@ -608,23 +620,31 @@ export function App() {
     }
   }, []);
 
+  const [loadingView, setLoadingView] = useState(false);
+
   const openView = useCallback(
     async (view: ChatView) => {
       if (!view) {
         setMessages([]);
         setOpencodeSessionId(null);
         activeAssistantMessageIdRef.current = null;
+        setLoadingView(false);
         return;
       }
 
-      const result = await window.glass.loadSession(view);
-      if (result.workspaceContext) {
-        setWorkspaceContext(result.workspaceContext);
+      setLoadingView(true);
+      try {
+        const result = await window.glass.loadSession(view);
+        if (result.workspaceContext) {
+          setWorkspaceContext(result.workspaceContext);
+        }
+        setOpencodeSessionId(result.session.id);
+        setMessages(result.messages.map((message) => ({ ...message, pending: false })));
+        activeAssistantMessageIdRef.current = null;
+        await refreshSessions();
+      } finally {
+        setLoadingView(false);
       }
-      setOpencodeSessionId(result.session.id);
-      setMessages(result.messages.map((message) => ({ ...message, pending: false })));
-      activeAssistantMessageIdRef.current = null;
-      await refreshSessions();
     },
     [refreshSessions]
   );
@@ -1053,6 +1073,134 @@ export function App() {
     }
   };
 
+  const isStreaming = messages.some(
+    (message) => message.role === "assistant" && message.pending
+  );
+
+  const abortSession = useCallback(async () => {
+    const sessionId = opencodeSessionIdRef.current;
+    if (!sessionId) return;
+
+    try {
+      await window.glass.abortSession(sessionId);
+    } catch {
+      // best-effort
+    }
+
+    activeAssistantMessageIdRef.current = null;
+    setMessages((current) => {
+      const pendingIndex = findLastPendingAssistantIndex(current);
+      if (pendingIndex === -1) return current;
+      return current.map((message, index) =>
+        index === pendingIndex ? { ...message, pending: false } : message
+      );
+    });
+    setChatStatus("ready");
+  }, []);
+
+  const deleteSession = useCallback(
+    async (sessionId: string) => {
+      try {
+        await window.glass.deleteSession(sessionId);
+      } catch (error) {
+        window.alert(getErrorMessage(error));
+        return;
+      }
+
+      if (opencodeSessionIdRef.current === sessionId) {
+        startNewChat();
+      }
+
+      void refreshSessions();
+    },
+    [refreshSessions, startNewChat]
+  );
+
+  const renameSession = useCallback(
+    async (sessionId: string, title: string) => {
+      try {
+        await window.glass.renameSession({ sessionID: sessionId, title });
+      } catch (error) {
+        window.alert(getErrorMessage(error));
+        return;
+      }
+
+      void refreshSessions();
+    },
+    [refreshSessions]
+  );
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const mod = event.metaKey || event.ctrlKey;
+
+      if (mod && event.key === "k") {
+        event.preventDefault();
+        setCommandOpen((open) => !open);
+        return;
+      }
+
+      if (mod && event.key === "n") {
+        event.preventDefault();
+        startNewChat();
+        return;
+      }
+
+      if (mod && event.key === "l") {
+        event.preventDefault();
+        document
+          .querySelector<HTMLTextAreaElement>("textarea[name=message]")
+          ?.focus();
+        return;
+      }
+
+      if (mod && event.key === ",") {
+        event.preventDefault();
+        setSettingsOpen(true);
+        return;
+      }
+
+      if (mod && event.key === "[") {
+        event.preventDefault();
+        setNavigationState((current) => {
+          if (current.index <= 0) return current;
+          const nextIndex = current.index - 1;
+          void openView(current.history[nextIndex] ?? null);
+          return { ...current, index: nextIndex };
+        });
+        return;
+      }
+
+      if (mod && event.key === "]") {
+        event.preventDefault();
+        setNavigationState((current) => {
+          if (current.index >= current.history.length - 1) return current;
+          const nextIndex = current.index + 1;
+          void openView(current.history[nextIndex] ?? null);
+          return { ...current, index: nextIndex };
+        });
+        return;
+      }
+
+      if (mod && event.key === "Backspace") {
+        event.preventDefault();
+        const sessionId = opencodeSessionIdRef.current;
+        if (sessionId) {
+          void deleteSession(sessionId);
+        }
+        return;
+      }
+
+      if (event.key === "Escape") {
+        void abortSession();
+        return;
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [abortSession, deleteSession, openView, startNewChat]);
+
   const saveSettings = () => {
     localStorage.setItem("glass.modelProvider", provider);
     localStorage.setItem("glass.demoApiKey", apiKey);
@@ -1246,11 +1394,13 @@ export function App() {
                           <SidebarProjectGroup
                             activeSessionId={opencodeSessionId}
                             collapsed={collapsedProjects.has(group.key)}
+                            deleteSession={deleteSession}
                             isActiveProject={
                               workspaceContext.path === group.workspacePath
                             }
                             key={group.key}
                             loadSession={loadSession}
+                            renameSession={renameSession}
                             sessions={group.sessions}
                             title={group.title}
                             toggleCollapsed={() => toggleProjectCollapsed(group.key)}
@@ -1262,7 +1412,9 @@ export function App() {
 
                     <SidebarSessionGroup
                       activeSessionId={opencodeSessionId}
+                      deleteSession={deleteSession}
                       loadSession={loadSession}
+                      renameSession={renameSession}
                       sessions={localSessionGroup?.sessions ?? []}
                       title="Chats"
                     />
@@ -1484,7 +1636,7 @@ export function App() {
               </div>
             </header>
 
-            {messages.length > 0 ? (
+            {messages.length > 0 || loadingView ? (
               <Conversation className="min-h-0 flex-1 pt-14">
                 <ConversationContent className="mx-auto w-full max-w-3xl gap-5 px-6 py-8">
                   {messages.map((message) => (
@@ -1517,8 +1669,10 @@ export function App() {
                     chooseWorkspace={chooseWorkspace}
                     clearWorkspace={clearWorkspace}
                     input={input}
+                    isStreaming={isStreaming}
                     modelLabel={selectedModelLabel}
                     modelOptions={modelOptions}
+                    onStop={abortSession}
                     permissionMode={permissionMode}
                     planMode={planMode}
                     runtimeCopy={runtimeCopy}
@@ -1537,15 +1691,17 @@ export function App() {
               </div>
             )}
 
-            {messages.length > 0 && (
+            {(messages.length > 0 || loadingView) && (
               <div className="mx-auto w-full max-w-3xl px-6 pb-6">
                 <PromptBox
                   chatStatus={chatStatus}
                   chooseWorkspace={chooseWorkspace}
                   clearWorkspace={clearWorkspace}
                   input={input}
+                  isStreaming={isStreaming}
                   modelLabel={selectedModelLabel}
                   modelOptions={modelOptions}
+                  onStop={abortSession}
                   permissionMode={permissionMode}
                   planMode={planMode}
                   runtimeCopy={runtimeCopy}
@@ -1564,18 +1720,138 @@ export function App() {
           </main>
         </div>
       </div>
+      <CommandPalette
+        abortSession={abortSession}
+        canNavigateBack={canNavigateBack}
+        canNavigateForward={canNavigateForward}
+        deleteSession={deleteSession}
+        isStreaming={isStreaming}
+        loadSession={loadSession}
+        navigateBack={navigateBack}
+        navigateForward={navigateForward}
+        onOpenChange={setCommandOpen}
+        open={commandOpen}
+        opencodeSessionId={opencodeSessionId}
+        sessions={sessions}
+        sidebarCollapsed={sidebarCollapsed}
+        startNewChat={startNewChat}
+        theme={theme}
+        toggleSidebar={toggleSidebar}
+        toggleTheme={toggleTheme}
+        setSettingsOpen={setSettingsOpen}
+      />
     </TooltipProvider>
+  );
+}
+
+function SidebarSessionRow({
+  active,
+  deleteSession,
+  loadSession,
+  renameSession,
+  session,
+}: {
+  active: boolean;
+  deleteSession: (sessionId: string) => Promise<void>;
+  loadSession: (session: SidebarSession) => Promise<void>;
+  renameSession: (sessionId: string, title: string) => Promise<void>;
+  session: SidebarSession;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [editValue, setEditValue] = useState(session.title);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const commitRename = () => {
+    const trimmed = editValue.trim();
+    setEditing(false);
+    if (trimmed && trimmed !== session.title) {
+      void renameSession(session.id, trimmed);
+    }
+  };
+
+  useEffect(() => {
+    if (editing) {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }
+  }, [editing]);
+
+  if (editing) {
+    return (
+      <div
+        className={cn(
+          "flex w-full items-center rounded-2xl px-4 py-2.5",
+          active
+            ? "bg-black/6 dark:bg-[#2a2c31]"
+            : "bg-black/4 dark:bg-white/3"
+        )}
+      >
+        <input
+          className="min-w-0 flex-1 bg-transparent font-medium text-zinc-900 outline-none dark:text-zinc-100"
+          onBlur={commitRename}
+          onChange={(event) => setEditValue(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") commitRename();
+            if (event.key === "Escape") setEditing(false);
+          }}
+          ref={inputRef}
+          value={editValue}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        "group flex w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-4 py-2.5 text-left transition",
+        active
+          ? "bg-black/6 text-zinc-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] dark:bg-[#2a2c31] dark:text-zinc-100 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
+          : "text-zinc-700 hover:bg-black/4 dark:text-zinc-200 dark:hover:bg-white/3"
+      )}
+      onClick={() => void loadSession(session)}
+      onDoubleClick={() => {
+        setEditValue(session.title);
+        setEditing(true);
+      }}
+      role="button"
+      tabIndex={0}
+    >
+      <span className="min-w-0 truncate font-medium">
+        {session.title || "Untitled chat"}
+      </span>
+      <span className="relative shrink-0">
+        <span className="text-xs text-zinc-400 transition-opacity group-hover:opacity-0 dark:text-zinc-500/90">
+          {formatRelativeTime(session.updatedAt)}
+        </span>
+        <button
+          className="absolute inset-0 flex items-center justify-end rounded-md text-zinc-400 opacity-0 transition-opacity hover:text-red-600 group-hover:opacity-100 dark:text-zinc-500/90 dark:hover:text-red-400"
+          onClick={(event) => {
+            event.stopPropagation();
+            void deleteSession(session.id);
+          }}
+          title="Delete chat"
+          type="button"
+        >
+          <Trash2 className="size-3.5" />
+        </button>
+      </span>
+    </div>
   );
 }
 
 function SidebarSessionGroup({
   activeSessionId,
+  deleteSession,
   loadSession,
+  renameSession,
   sessions,
   title,
 }: {
   activeSessionId: string | null;
+  deleteSession: (sessionId: string) => Promise<void>;
   loadSession: (session: SidebarSession) => Promise<void>;
+  renameSession: (sessionId: string, title: string) => Promise<void>;
   sessions: SidebarSession[];
   title: string;
 }) {
@@ -1583,35 +1859,22 @@ function SidebarSessionGroup({
     <section>
       <div className="mb-2 flex items-center justify-between px-1 text-sm text-zinc-500 dark:text-zinc-500/90">
         <span className="min-w-0 truncate">{title}</span>
-        <Pencil className="size-3.5 shrink-0 text-zinc-400 dark:text-zinc-500/90" />
       </div>
-      <div className="space-y-1.5">
+      <div className="space-y-1">
         {sessions.length === 0 ? (
           <div className="px-3 py-3 text-zinc-500 dark:text-zinc-500/90">
             No chats yet
           </div>
         ) : (
           sessions.map((session) => (
-            <button
-              className={cn(
-                "flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left transition",
-                session.id === activeSessionId
-                  ? "bg-black/6 text-zinc-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] dark:bg-[#2a2c31] dark:text-zinc-100 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
-                  : "text-zinc-700 hover:bg-black/4 dark:text-zinc-200 dark:hover:bg-white/3"
-              )}
+            <SidebarSessionRow
+              active={session.id === activeSessionId}
+              deleteSession={deleteSession}
               key={`${session.workspacePath ?? "local"}-${session.id}`}
-              onClick={() => {
-                void loadSession(session);
-              }}
-              type="button"
-            >
-              <span className="min-w-0 truncate font-medium">
-                {session.title || "Untitled chat"}
-              </span>
-              <span className="shrink-0 text-xs text-zinc-400 dark:text-zinc-500/90">
-                {formatRelativeTime(session.updatedAt)}
-              </span>
-            </button>
+              loadSession={loadSession}
+              renameSession={renameSession}
+              session={session}
+            />
           ))
         )}
       </div>
@@ -1622,8 +1885,10 @@ function SidebarSessionGroup({
 function SidebarProjectGroup({
   activeSessionId,
   collapsed,
+  deleteSession,
   isActiveProject,
   loadSession,
+  renameSession,
   sessions,
   title,
   toggleCollapsed,
@@ -1631,8 +1896,10 @@ function SidebarProjectGroup({
 }: {
   activeSessionId: string | null;
   collapsed: boolean;
+  deleteSession: (sessionId: string) => Promise<void>;
   isActiveProject: boolean;
   loadSession: (session: SidebarSession) => Promise<void>;
+  renameSession: (sessionId: string, title: string) => Promise<void>;
   sessions: SidebarSession[];
   title: string;
   toggleCollapsed: () => void;
@@ -1670,30 +1937,206 @@ function SidebarProjectGroup({
       {!collapsed && (
         <div className="space-y-1 pl-7">
           {sessions.map((session) => (
-            <button
-              className={cn(
-                "flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl px-4 py-2.5 text-left transition",
-                session.id === activeSessionId
-                  ? "bg-black/6 text-zinc-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] dark:bg-[#2a2c31] dark:text-zinc-100 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
-                  : "text-zinc-700 hover:bg-black/4 dark:text-zinc-200 dark:hover:bg-white/3"
-              )}
+            <SidebarSessionRow
+              active={session.id === activeSessionId}
+              deleteSession={deleteSession}
               key={`${session.workspacePath ?? "local"}-${session.id}`}
-              onClick={() => {
-                void loadSession(session);
-              }}
-              type="button"
-            >
-              <span className="min-w-0 truncate font-medium">
-                {session.title || "Untitled chat"}
-              </span>
-              <span className="shrink-0 text-xs text-zinc-400 dark:text-zinc-500/90">
-                {formatRelativeTime(session.updatedAt)}
-              </span>
-            </button>
+              loadSession={loadSession}
+              renameSession={renameSession}
+              session={session}
+            />
           ))}
         </div>
       )}
     </section>
+  );
+}
+
+function CommandPalette({
+  abortSession,
+  canNavigateBack,
+  canNavigateForward,
+  deleteSession,
+  isStreaming,
+  loadSession,
+  navigateBack,
+  navigateForward,
+  onOpenChange,
+  open,
+  opencodeSessionId,
+  sessions,
+  sidebarCollapsed,
+  startNewChat,
+  theme,
+  toggleSidebar,
+  toggleTheme,
+  setSettingsOpen,
+}: {
+  abortSession: () => Promise<void>;
+  canNavigateBack: boolean;
+  canNavigateForward: boolean;
+  deleteSession: (sessionId: string) => Promise<void>;
+  isStreaming: boolean;
+  loadSession: (session: SidebarSession) => Promise<void>;
+  navigateBack: () => Promise<void>;
+  navigateForward: () => Promise<void>;
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+  opencodeSessionId: string | null;
+  sessions: SidebarSession[];
+  sidebarCollapsed: boolean;
+  startNewChat: () => void;
+  theme: "dark" | "light";
+  toggleSidebar: () => void;
+  toggleTheme: () => void;
+  setSettingsOpen: (open: boolean) => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="top-[28%] max-w-lg translate-y-0 overflow-hidden rounded-2xl p-0 sm:max-w-lg"
+        showCloseButton={false}
+      >
+        <DialogHeader className="sr-only">
+          <DialogTitle>Command Palette</DialogTitle>
+          <DialogDescription>Search for a command to run...</DialogDescription>
+        </DialogHeader>
+        <Command className="rounded-2xl">
+          <CommandInput placeholder="Type a command or search..." />
+          <CommandList>
+            <CommandEmpty>No results found.</CommandEmpty>
+            <CommandGroup heading="Chat">
+              <CommandItem
+                onSelect={() => {
+                  onOpenChange(false);
+                  startNewChat();
+                }}
+              >
+                <Plus className="size-4" />
+                New chat
+                <CommandShortcut>⌘N</CommandShortcut>
+              </CommandItem>
+              <CommandItem
+                onSelect={() => {
+                  onOpenChange(false);
+                  document
+                    .querySelector<HTMLTextAreaElement>("textarea[name=message]")
+                    ?.focus();
+                }}
+              >
+                <MessageSquare className="size-4" />
+                Focus prompt
+                <CommandShortcut>⌘L</CommandShortcut>
+              </CommandItem>
+              {isStreaming && (
+                <CommandItem
+                  onSelect={() => {
+                    onOpenChange(false);
+                    void abortSession();
+                  }}
+                >
+                  <Square className="size-4" />
+                  Stop generating
+                  <CommandShortcut>Esc</CommandShortcut>
+                </CommandItem>
+              )}
+            </CommandGroup>
+            <CommandGroup heading="Navigation">
+              <CommandItem
+                disabled={!canNavigateBack}
+                onSelect={() => {
+                  onOpenChange(false);
+                  void navigateBack();
+                }}
+              >
+                <ChevronDown className="size-4 rotate-90" />
+                Go back
+                <CommandShortcut>⌘[</CommandShortcut>
+              </CommandItem>
+              <CommandItem
+                disabled={!canNavigateForward}
+                onSelect={() => {
+                  onOpenChange(false);
+                  void navigateForward();
+                }}
+              >
+                <ChevronDown className="size-4 -rotate-90" />
+                Go forward
+                <CommandShortcut>⌘]</CommandShortcut>
+              </CommandItem>
+              <CommandItem
+                onSelect={() => {
+                  onOpenChange(false);
+                  toggleSidebar();
+                }}
+              >
+                {sidebarCollapsed ? (
+                  <PanelLeftOpen className="size-4" />
+                ) : (
+                  <PanelLeftClose className="size-4" />
+                )}
+                {sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
+              </CommandItem>
+            </CommandGroup>
+            <CommandGroup heading="Settings">
+              <CommandItem
+                onSelect={() => {
+                  onOpenChange(false);
+                  setSettingsOpen(true);
+                }}
+              >
+                <Settings className="size-4" />
+                Open settings
+                <CommandShortcut>⌘,</CommandShortcut>
+              </CommandItem>
+              <CommandItem
+                onSelect={() => {
+                  onOpenChange(false);
+                  toggleTheme();
+                }}
+              >
+                {theme === "dark" ? (
+                  <Sun className="size-4" />
+                ) : (
+                  <Moon className="size-4" />
+                )}
+                {theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              </CommandItem>
+            </CommandGroup>
+            {opencodeSessionId && (
+              <CommandGroup heading="Session">
+                <CommandItem
+                  onSelect={() => {
+                    onOpenChange(false);
+                    void deleteSession(opencodeSessionId);
+                  }}
+                >
+                  <Trash2 className="size-4" />
+                  Delete current chat
+                  <CommandShortcut>⌘⌫</CommandShortcut>
+                </CommandItem>
+              </CommandGroup>
+            )}
+            {sessions.length > 0 && (
+              <CommandGroup heading="Recent chats">
+                {sessions.slice(0, 8).map((session) => (
+                  <CommandItem
+                    key={session.id}
+                    onSelect={() => {
+                      onOpenChange(false);
+                      void loadSession(session);
+                    }}
+                  >
+                    <MessageSquare className="size-4" />
+                    <span className="truncate">{session.title || "Untitled chat"}</span>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            )}
+          </CommandList>
+        </Command>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1702,8 +2145,10 @@ function PromptBox({
   chooseWorkspace,
   clearWorkspace,
   input,
+  isStreaming,
   modelLabel,
   modelOptions,
+  onStop,
   permissionMode,
   planMode,
   runtimeCopy,
@@ -1721,8 +2166,10 @@ function PromptBox({
   chooseWorkspace: () => Promise<void>;
   clearWorkspace: () => Promise<void>;
   input: string;
+  isStreaming: boolean;
   modelLabel: string;
   modelOptions: ModelOption[];
+  onStop: () => void;
   permissionMode: PermissionMode;
   planMode: boolean;
   runtimeCopy: string;
@@ -1879,7 +2326,7 @@ function PromptBox({
                 ))}
               </PromptInputActionMenuContent>
             </PromptInputActionMenu>
-            <PromptSubmitButton chatStatus={chatStatus} input={input} />
+            <PromptSubmitButton chatStatus={chatStatus} input={input} isStreaming={isStreaming} onStop={onStop} />
           </div>
         </PromptInputFooter>
       </PromptInput>
@@ -2047,11 +2494,28 @@ function PromptAttachments() {
 function PromptSubmitButton({
   chatStatus,
   input,
+  isStreaming,
+  onStop,
 }: {
   chatStatus: "ready" | "submitted";
   input: string;
+  isStreaming: boolean;
+  onStop: () => void;
 }) {
   const attachments = usePromptInputAttachments();
+
+  if (isStreaming) {
+    return (
+      <button
+        className="flex size-9 items-center justify-center rounded-full bg-zinc-900 text-zinc-50 transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
+        onClick={onStop}
+        title="Stop generating (Esc)"
+        type="button"
+      >
+        <Square className="size-3.5 fill-current" />
+      </button>
+    );
+  }
 
   return (
     <PromptInputSubmit

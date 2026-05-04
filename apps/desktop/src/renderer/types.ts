@@ -179,6 +179,12 @@ export type GlassBridge = {
     sessionID: string;
     workspacePath: string | null;
   }) => Promise<LoadedSession>;
+  abortSession: (sessionID: string) => Promise<void>;
+  deleteSession: (sessionID: string) => Promise<void>;
+  renameSession: (payload: {
+    sessionID: string;
+    title: string;
+  }) => Promise<void>;
   sendChatMessage: (
     payload: SendChatMessagePayload
   ) => Promise<SendChatMessageResult>;
