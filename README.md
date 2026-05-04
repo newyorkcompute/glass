@@ -1,56 +1,88 @@
 # Glass
 
-Glass is an AI workspace where employees can chat with company data, run
-pre-built skills, and turn useful work into automations.
+Glass is an open-source AI workspace. Chat with any model, connect tools via
+MCP, run pre-built skills, and turn useful work into automations — all from a
+single desktop app.
+
+> **Open source, local-first.** Premium features like team sharing, hosted
+> runtimes, and managed integrations are planned for the future.
+
+## What it does today
+
+- **Multi-provider chat** — Bring your own API key for Anthropic, OpenAI,
+  OpenRouter, or any custom provider.
+- **Local agent runtime** — Ships an embedded
+  [opencode](https://github.com/nicholasgriffintn/opencode) process that runs
+  entirely on your machine.
+- **Workspace-aware** — Switch between project directories; sessions are grouped
+  by workspace with git branch context.
+- **Tool permissions** — Three modes (Default, Auto-review, Full access) with an
+  interactive approval dialog for non-readonly actions.
+- **Session management** — Create, rename, delete, and search sessions via a
+  command palette (Cmd+K).
+- **Keyboard-first** — Global shortcuts for new chat, focus prompt, stop
+  generating, navigate history, settings, and more.
+- **Secure secrets** — API keys are encrypted at rest via the OS keychain
+  (macOS Keychain / Windows DPAPI / Linux libsecret).
+- **Plan mode** — Toggle between a build agent and a planning agent.
+- **Streaming UI** — Token-by-token rendering with markdown, reasoning blocks,
+  tool call inspection, auto-scroll, and a stop button.
 
 ## Architecture
 
-The first prototype is local-first:
+Local-first by default:
 
 ```text
-apps/desktop -> Electron main process -> opencode -> configured MCP servers
+Electron renderer  →  Electron main process  →  opencode (local)  →  MCP servers
 ```
 
-The renderer should not run agents directly. Electron's main process owns
-opencode process lifecycle, local ports, logs, approvals, credentials, and
-future extraction into a local API.
+The renderer never runs agents directly. The main process owns the opencode
+lifecycle, local ports, logs, permission approvals, and encrypted credentials.
 
-Longer term, the same runner contract can support a cloud runtime such as
-AgentCore:
+Longer term, the same runner contract can support a cloud runtime:
 
 ```text
-Glass UI -> Glass API -> agent runner interface -> local opencode or cloud agent
+Glass UI  →  Glass API  →  agent runner interface  →  local opencode or cloud agent
 ```
 
-## Workspace
-
-This repo uses npm workspaces and Nx.
+## Workspace layout
 
 ```text
 apps/
-  desktop/   Electron + React + shadcn UI that starts opencode locally
-
-libs/
-  core/      Future product/domain logic
-  agents/    Future opencode runner abstraction
-  skills/    Future workflow and skill definitions
-  mcp/       Future MCP registry/config/types
-  shared/    Future shared TypeScript types and utilities
-  ui/        Future shared UI components
+  desktop/        Electron + React + Tailwind + shadcn/ui
 ```
 
-## Commands
+Future shared libraries (`libs/core`, `libs/agents`, `libs/skills`, etc.) will
+be added as the product grows.
+
+## Getting started
 
 ```bash
 npm install
-npm run dev
-npm run check:desktop
-npm run typecheck:desktop
-npm run build:desktop
-npm run build
-npm run typecheck
+npm run dev          # launch the Electron app in dev mode
 ```
 
+On first launch, open **Settings** (Cmd+,) and add your model provider and API
+key.
+
+### Other commands
+
+```bash
+npm run build        # production build
+npm run typecheck    # TypeScript check
+npm run check:desktop
+```
+
+## Overriding the opencode binary
+
 `apps/desktop` depends on `opencode-ai`, which installs the `opencode` binary
-for the current platform. Set `GLASS_OPENCODE_BIN=/path/to/opencode` to override
-the binary used by the desktop app.
+for the current platform. Set `GLASS_OPENCODE_BIN=/path/to/opencode` to use a
+custom build.
+
+## Contributing
+
+Contributions are welcome! Please open an issue or pull request.
+
+## License
+
+TBD — license will be added before the first public release.
