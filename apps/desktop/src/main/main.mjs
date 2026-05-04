@@ -847,6 +847,12 @@ async function handlePermissionRequest(client, request) {
   }
 
   const mode = sessionPermissionModes.get(request.sessionID) ?? "default";
+
+  if (mode === "default" && !readOnlyPermissions.includes(request.permission)) {
+    appendLog("glass", `Forwarding ${request.permission} permission to renderer for user approval.`);
+    return;
+  }
+
   const reply = permissionReplyForMode(mode, request);
   const message =
     reply === "reject"
@@ -869,6 +875,26 @@ async function handlePermissionRequest(client, request) {
   }
 
   appendLog("glass", `${mode} permissions replied ${reply} to ${request.permission}.`);
+}
+
+async function replyPermission(_event, payload = {}) {
+  const requestID = String(payload.requestID ?? "").trim();
+  const reply = payload.reply;
+
+  if (!requestID || !reply) {
+    throw new Error("requestID and reply are required.");
+  }
+
+  const client = await getReadyClient();
+  unwrap(
+    await client.permission.reply({
+      requestID,
+      directory: getWorkspaceDirectory(),
+      reply,
+      message: payload.message,
+    }),
+    "Replying to permission"
+  );
 }
 
 function safePromptAttachments(attachments = []) {
@@ -1137,7 +1163,7 @@ async function sendPrompt(_event, payload = {}) {
   const promptResult = await client.session.promptAsync({
       sessionID,
       directory: getWorkspaceDirectory(),
-      agent: "build",
+      agent: payload.planMode ? "plan" : "build",
       model,
       parts: promptParts(text, attachments),
     });
@@ -1221,6 +1247,7 @@ ipcMain.handle("session:load", loadSession);
 ipcMain.handle("session:abort", abortSession);
 ipcMain.handle("session:delete", deleteSession);
 ipcMain.handle("session:rename", renameSession);
+ipcMain.handle("permission:reply", replyPermission);
 ipcMain.handle("chat:send", sendPrompt);
 
 app.whenReady().then(() => {

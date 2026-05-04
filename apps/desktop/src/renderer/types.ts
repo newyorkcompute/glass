@@ -83,6 +83,7 @@ export type SendChatMessagePayload = {
   text: string;
   attachments?: ChatAttachment[];
   permissionMode?: "default" | "auto-review" | "full-access";
+  planMode?: boolean;
   sessionID?: string | null;
   settings: ChatSettings;
 };
@@ -184,6 +185,11 @@ export type GlassBridge = {
   renameSession: (payload: {
     sessionID: string;
     title: string;
+  }) => Promise<void>;
+  replyPermission: (payload: {
+    requestID: string;
+    reply: "once" | "always" | "reject";
+    message?: string;
   }) => Promise<void>;
   sendChatMessage: (
     payload: SendChatMessagePayload

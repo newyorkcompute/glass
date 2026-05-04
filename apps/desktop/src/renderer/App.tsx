@@ -109,6 +109,7 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
+import { toast, Toaster } from "sonner";
 import type {
   ChatAttachment,
   ChatSettings,
@@ -553,6 +554,14 @@ export function App() {
   const [chatStatus, setChatStatus] = useState<"ready" | "submitted">("ready");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [pluginsOpen, setPluginsOpen] = useState(false);
+  const [automationsOpen, setAutomationsOpen] = useState(false);
+  const [pendingPermission, setPendingPermission] = useState<{
+    id: string;
+    permission: string;
+    patterns: string[];
+    sessionID: string;
+  } | null>(null);
   const [provider, setProvider] = useState<ModelProvider>("anthropic");
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState("anthropic/claude-sonnet-4-5");
@@ -567,6 +576,8 @@ export function App() {
   const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(
     () => new Set()
   );
+  const [workspacesCollapsed, setWorkspacesCollapsed] = useState(false);
+  const [chatsCollapsed, setChatsCollapsed] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const activeAssistantMessageIdRef = useRef<string | null>(null);
@@ -642,6 +653,8 @@ export function App() {
         setMessages(result.messages.map((message) => ({ ...message, pending: false })));
         activeAssistantMessageIdRef.current = null;
         await refreshSessions();
+      } catch (error) {
+        toast.error(`Failed to load session: ${getErrorMessage(error)}`);
       } finally {
         setLoadingView(false);
       }
@@ -713,7 +726,7 @@ export function App() {
     try {
       applyWorkspaceContext(await window.glass.chooseWorkspace());
     } catch (error) {
-      window.alert(getErrorMessage(error));
+      toast.error(getErrorMessage(error));
     }
   }, [applyWorkspaceContext]);
 
@@ -722,7 +735,7 @@ export function App() {
       try {
         applyWorkspaceContext(await window.glass.selectWorkspace(workspacePath));
       } catch (error) {
-        window.alert(getErrorMessage(error));
+        toast.error(getErrorMessage(error));
       }
     },
     [applyWorkspaceContext]
@@ -732,7 +745,7 @@ export function App() {
     try {
       applyWorkspaceContext(await window.glass.clearWorkspace());
     } catch (error) {
-      window.alert(getErrorMessage(error));
+      toast.error(getErrorMessage(error));
     }
   }, [applyWorkspaceContext]);
 
@@ -741,7 +754,7 @@ export function App() {
       try {
         applyWorkspaceContext(await window.glass.switchWorkspaceBranch(branch));
       } catch (error) {
-        window.alert(getErrorMessage(error));
+        toast.error(getErrorMessage(error));
       }
     },
     [applyWorkspaceContext]
@@ -886,6 +899,16 @@ export function App() {
           void refreshSessions();
           return;
         }
+        case "permission.asked": {
+          if (!event.request) return;
+          setPendingPermission({
+            id: event.request.id,
+            permission: event.request.permission,
+            patterns: event.request.patterns ?? [],
+            sessionID: event.sessionID,
+          });
+          return;
+        }
         default:
           return;
       }
@@ -942,6 +965,8 @@ export function App() {
       localStorage.getItem("glass.theme") === "light" ? "light" : "dark"
     );
     setSidebarCollapsed(localStorage.getItem("glass.sidebarCollapsed") === "true");
+    setWorkspacesCollapsed(localStorage.getItem("glass.workspacesCollapsed") === "true");
+    setChatsCollapsed(localStorage.getItem("glass.chatsCollapsed") === "true");
     setPlanMode(localStorage.getItem("glass.planMode") === "true");
     setPermissionMode(getStoredPermissionMode());
   }, []);
@@ -1004,7 +1029,7 @@ export function App() {
 
   const submitPrompt = async (message: PromptInputMessage) => {
     const text = message.text.trim();
-    const attachments =
+    const allAttachments =
       message.files
         ?.map<ChatAttachment | null>((file) => {
           if (!file.url) {
@@ -1018,6 +1043,14 @@ export function App() {
           };
         })
         .filter((file): file is ChatAttachment => file !== null) ?? [];
+
+    const failedBlobs = allAttachments.filter((a) => a.url.startsWith("blob:"));
+    if (failedBlobs.length > 0) {
+      toast.error(
+        `${failedBlobs.length} attachment(s) could not be processed and were skipped.`
+      );
+    }
+    const attachments = allAttachments.filter((a) => !a.url.startsWith("blob:"));
 
     if (!text && attachments.length === 0) {
       return;
@@ -1043,6 +1076,7 @@ export function App() {
       const result = await window.glass.sendChatMessage({
         attachments,
         permissionMode,
+        planMode,
         text,
         sessionID: opencodeSessionId,
         settings: chatSettings,
@@ -1103,7 +1137,7 @@ export function App() {
       try {
         await window.glass.deleteSession(sessionId);
       } catch (error) {
-        window.alert(getErrorMessage(error));
+        toast.error(getErrorMessage(error));
         return;
       }
 
@@ -1121,7 +1155,7 @@ export function App() {
       try {
         await window.glass.renameSession({ sessionID: sessionId, title });
       } catch (error) {
-        window.alert(getErrorMessage(error));
+        toast.error(getErrorMessage(error));
         return;
       }
 
@@ -1246,6 +1280,22 @@ export function App() {
     });
   };
 
+  const toggleWorkspacesCollapsed = () => {
+    setWorkspacesCollapsed((current) => {
+      const next = !current;
+      localStorage.setItem("glass.workspacesCollapsed", String(next));
+      return next;
+    });
+  };
+
+  const toggleChatsCollapsed = () => {
+    setChatsCollapsed((current) => {
+      const next = !current;
+      localStorage.setItem("glass.chatsCollapsed", String(next));
+      return next;
+    });
+  };
+
   const canNavigateBack = navigationState.index > 0;
   const canNavigateForward = navigationState.index < navigationState.history.length - 1;
 
@@ -1361,6 +1411,12 @@ export function App() {
                     onClick={() => {
                       if (item.label === "New chat") {
                         startNewChat();
+                      } else if (item.label === "Search") {
+                        setCommandOpen(true);
+                      } else if (item.label === "Plugins") {
+                        setPluginsOpen(true);
+                      } else if (item.label === "Automations") {
+                        setAutomationsOpen(true);
                       }
                     }}
                     title={sidebarCollapsed ? item.label : undefined}
@@ -1375,11 +1431,24 @@ export function App() {
 
             {!sidebarCollapsed && (
               <>
-                <div className="mt-8 min-h-0 flex-1 overflow-y-auto px-4">
-                  <div className="space-y-8 pb-4">
+                <div className="mt-6 min-h-0 flex-1 overflow-y-auto px-4">
+                  <div className="space-y-6 pb-4">
                     <section>
-                      <div className="mb-3 flex items-center justify-between px-1 text-sm text-zinc-500 dark:text-zinc-500/90">
-                        <span>Workspaces</span>
+                      <div className="mb-2 flex items-center justify-between px-1 text-[13px] font-medium tracking-[0.01em] text-zinc-500/90 dark:text-zinc-500/80">
+                        <button
+                          aria-expanded={!workspacesCollapsed}
+                          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 text-left"
+                          onClick={toggleWorkspacesCollapsed}
+                          type="button"
+                        >
+                          <span>Workspaces</span>
+                          <ChevronDown
+                            className={cn(
+                              "size-3 shrink-0 transition-transform",
+                              workspacesCollapsed && "-rotate-90"
+                            )}
+                          />
+                        </button>
                         <button
                           aria-label="Add workspace folder"
                           className="cursor-pointer rounded-md p-1 text-zinc-400 transition hover:bg-black/4 hover:text-zinc-700 dark:text-zinc-500/90 dark:hover:bg-white/4 dark:hover:text-zinc-200"
@@ -1389,34 +1458,38 @@ export function App() {
                           <Pencil className="size-3.5" />
                         </button>
                       </div>
-                      <div className="space-y-2">
-                        {projectSessionGroups.map((group) => (
-                          <SidebarProjectGroup
-                            activeSessionId={opencodeSessionId}
-                            collapsed={collapsedProjects.has(group.key)}
-                            deleteSession={deleteSession}
-                            isActiveProject={
-                              workspaceContext.path === group.workspacePath
-                            }
-                            key={group.key}
-                            loadSession={loadSession}
-                            renameSession={renameSession}
-                            sessions={group.sessions}
-                            title={group.title}
-                            toggleCollapsed={() => toggleProjectCollapsed(group.key)}
-                            workspacePath={group.workspacePath}
-                          />
-                        ))}
-                      </div>
+                      {!workspacesCollapsed && (
+                        <div className="space-y-1.5">
+                          {projectSessionGroups.map((group) => (
+                            <SidebarProjectGroup
+                              activeSessionId={opencodeSessionId}
+                              collapsed={collapsedProjects.has(group.key)}
+                              deleteSession={deleteSession}
+                              isActiveProject={
+                                workspaceContext.path === group.workspacePath
+                              }
+                              key={group.key}
+                              loadSession={loadSession}
+                              renameSession={renameSession}
+                              sessions={group.sessions}
+                              title={group.title}
+                              toggleCollapsed={() => toggleProjectCollapsed(group.key)}
+                              workspacePath={group.workspacePath}
+                            />
+                          ))}
+                        </div>
+                      )}
                     </section>
 
                     <SidebarSessionGroup
                       activeSessionId={opencodeSessionId}
+                      collapsed={chatsCollapsed}
                       deleteSession={deleteSession}
                       loadSession={loadSession}
                       renameSession={renameSession}
                       sessions={localSessionGroup?.sessions ?? []}
                       title="Chats"
+                      toggleCollapsed={toggleChatsCollapsed}
                     />
                   </div>
                 </div>
@@ -1437,30 +1510,6 @@ export function App() {
                   sidebarCollapsed ? "flex-col items-center" : "flex-col"
                 )}
               >
-                <Button
-                  className={cn(
-                    "font-medium dark:text-zinc-100 dark:hover:bg-white/4",
-                    sidebarCollapsed
-                      ? "size-11 justify-center rounded-xl px-0"
-                      : "mb-1 h-11 w-full justify-start gap-2 rounded-xl"
-                  )}
-                  onClick={toggleTheme}
-                  title={
-                    sidebarCollapsed
-                      ? theme === "dark"
-                        ? "Light mode"
-                        : "Dark mode"
-                      : undefined
-                  }
-                  variant="ghost"
-                >
-                  {theme === "dark" ? (
-                    <Sun className="size-4" />
-                  ) : (
-                    <Moon className="size-4" />
-                  )}
-                  {!sidebarCollapsed && (theme === "dark" ? "Light mode" : "Dark mode")}
-                </Button>
                 <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
                   <DialogTrigger asChild>
                     <Button
@@ -1477,85 +1526,164 @@ export function App() {
                       {!sidebarCollapsed && "Settings"}
                     </Button>
                   </DialogTrigger>
-                <DialogContent className="max-h-[82vh] overflow-hidden p-5 sm:max-w-xl">
+                <DialogContent className="max-h-[82vh] overflow-y-auto p-5 sm:max-w-xl">
                   <DialogHeader>
-                    <DialogTitle>Local settings</DialogTitle>
+                    <DialogTitle>Settings</DialogTitle>
                     <DialogDescription>
-                      Demo-only BYOK settings. Next step is moving secrets into
-                      Electron main/keychain storage.
+                      Configure Glass appearance, AI provider, and permissions.
                     </DialogDescription>
                   </DialogHeader>
-                  <div className="space-y-4 py-2">
-                    <div className="space-y-2">
-                      <Label htmlFor="provider">Model provider</Label>
-                      <Select
-                        onValueChange={(value) =>
-                          changeProvider(value as ModelProvider)
-                        }
-                        value={provider}
-                      >
-                        <SelectTrigger className="h-10 w-full">
-                          <SelectValue placeholder="Choose provider" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {Object.entries(providerDefaults).map(
-                            ([value, option]) => (
-                              <SelectItem key={value} value={value}>
-                                {option.label}
-                              </SelectItem>
-                            )
-                          )}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="api-key">
-                        {providerDefaults[provider].label} API key
-                      </Label>
-                      <Input
-                        id="api-key"
-                        onChange={(event) => setApiKey(event.target.value)}
-                        placeholder={providerDefaults[provider].keyPlaceholder}
-                        type="password"
-                        value={apiKey}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="model">Default model</Label>
-                      <Input
-                        id="model"
-                        onChange={(event) => setModel(event.target.value)}
-                        value={model}
-                      />
-                    </div>
-                    {(provider === "openrouter" || provider === "custom") && (
+                  <div className="space-y-6 py-2">
+                    <section className="space-y-3">
+                      <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">Appearance</h3>
+                      <div className="flex items-center justify-between">
+                        <Label>Theme</Label>
+                        <Select
+                          onValueChange={(value) => {
+                            setTheme(value as "dark" | "light");
+                            localStorage.setItem("glass.theme", value);
+                          }}
+                          value={theme}
+                        >
+                          <SelectTrigger className="h-9 w-32">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="dark">Dark</SelectItem>
+                            <SelectItem value="light">Light</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </section>
+
+                    <div className="border-t border-black/6 dark:border-white/6" />
+
+                    <section className="space-y-3">
+                      <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">AI Provider</h3>
                       <div className="space-y-2">
-                        <Label htmlFor="base-url">Base URL</Label>
+                        <Label htmlFor="provider">Model provider</Label>
+                        <Select
+                          onValueChange={(value) =>
+                            changeProvider(value as ModelProvider)
+                          }
+                          value={provider}
+                        >
+                          <SelectTrigger className="h-10 w-full">
+                            <SelectValue placeholder="Choose provider" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {Object.entries(providerDefaults).map(
+                              ([value, option]) => (
+                                <SelectItem key={value} value={value}>
+                                  {option.label}
+                                </SelectItem>
+                              )
+                            )}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="api-key">
+                          {providerDefaults[provider].label} API key
+                        </Label>
                         <Input
-                          id="base-url"
-                          onChange={(event) => setBaseUrl(event.target.value)}
-                          placeholder="https://api.example.com/v1"
-                          value={baseUrl}
+                          id="api-key"
+                          onChange={(event) => setApiKey(event.target.value)}
+                          placeholder={providerDefaults[provider].keyPlaceholder}
+                          type="password"
+                          value={apiKey}
                         />
                       </div>
-                    )}
-                    <div className="rounded-lg border bg-muted/30 p-3 text-xs leading-relaxed text-muted-foreground">
-                      Glass will use these settings to configure local opencode
-                      runs. Secrets are stored locally for the demo and should
-                      move into Electron main/keychain storage before release.
-                    </div>
-                    <div className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
-                      Runtime binary:{" "}
-                      <span className="font-mono">
-                        {runtimeStatus?.check?.path ?? "checking"}
-                      </span>
-                    </div>
-                    <RuntimeLogs logs={runtimeStatus?.logs ?? []} />
+                      <div className="space-y-2">
+                        <Label htmlFor="model">Default model</Label>
+                        <Input
+                          id="model"
+                          onChange={(event) => setModel(event.target.value)}
+                          value={model}
+                        />
+                      </div>
+                      {(provider === "openrouter" || provider === "custom") && (
+                        <div className="space-y-2">
+                          <Label htmlFor="base-url">Base URL</Label>
+                          <Input
+                            id="base-url"
+                            onChange={(event) => setBaseUrl(event.target.value)}
+                            placeholder="https://api.example.com/v1"
+                            value={baseUrl}
+                          />
+                        </div>
+                      )}
+                    </section>
+
+                    <div className="border-t border-black/6 dark:border-white/6" />
+
+                    <section className="space-y-3">
+                      <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">Permissions</h3>
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <Label>Default permission mode</Label>
+                          <p className="text-xs text-muted-foreground">Controls how tool calls are approved</p>
+                        </div>
+                        <Select
+                          onValueChange={(value) => changePermissionMode(value as PermissionMode)}
+                          value={permissionMode}
+                        >
+                          <SelectTrigger className="h-9 w-40">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {(Object.keys(permissionOptions) as PermissionMode[]).map(
+                              (option) => (
+                                <SelectItem key={option} value={option}>
+                                  {permissionOptions[option].label}
+                                </SelectItem>
+                              )
+                            )}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <Label>Plan mode</Label>
+                          <p className="text-xs text-muted-foreground">Use planning agent instead of build agent</p>
+                        </div>
+                        <button
+                          className={cn(
+                            "flex h-6 w-10 items-center rounded-full border p-0.5 transition-colors",
+                            planMode
+                              ? "border-zinc-900 bg-zinc-900 dark:border-zinc-100 dark:bg-zinc-100"
+                              : "border-zinc-300 bg-zinc-200 dark:border-white/10 dark:bg-white/10"
+                          )}
+                          onClick={() => changePlanMode(!planMode)}
+                          type="button"
+                        >
+                          <span
+                            className={cn(
+                              "size-5 rounded-full bg-white transition-transform dark:bg-zinc-950",
+                              planMode && "translate-x-4"
+                            )}
+                          />
+                        </button>
+                      </div>
+                    </section>
+
+                    <div className="border-t border-black/6 dark:border-white/6" />
+
+                    <section className="space-y-3">
+                      <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">Runtime</h3>
+                      <div className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
+                        Binary:{" "}
+                        <span className="font-mono">
+                          {runtimeStatus?.check?.path ?? "checking"}
+                        </span>
+                      </div>
+                      <RuntimeLogs logs={runtimeStatus?.logs ?? []} />
+                    </section>
                   </div>
                   <DialogFooter className="mx-0 mb-0 rounded-none border-0 bg-transparent p-0 sm:justify-end">
                     <Button onClick={saveSettings}>
                       <KeyRound className="size-4" />
-                      Save local settings
+                      Save settings
                     </Button>
                   </DialogFooter>
                 </DialogContent>
@@ -1740,6 +1868,127 @@ export function App() {
         toggleTheme={toggleTheme}
         setSettingsOpen={setSettingsOpen}
       />
+      <Dialog
+        open={pendingPermission !== null}
+        onOpenChange={(open) => {
+          if (!open && pendingPermission) {
+            void window.glass.replyPermission({
+              requestID: pendingPermission.id,
+              reply: "reject",
+              message: "User dismissed the permission dialog.",
+            });
+            setPendingPermission(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Permission request</DialogTitle>
+            <DialogDescription>
+              The assistant wants to perform an action that requires your approval.
+            </DialogDescription>
+          </DialogHeader>
+          {pendingPermission && (
+            <div className="space-y-3 py-2">
+              <div className="space-y-1">
+                <Label>Permission</Label>
+                <p className="rounded-lg border bg-muted/30 p-2.5 font-mono text-sm">
+                  {pendingPermission.permission}
+                </p>
+              </div>
+              {pendingPermission.patterns.length > 0 && (
+                <div className="space-y-1">
+                  <Label>Patterns</Label>
+                  <div className="rounded-lg border bg-muted/30 p-2.5 font-mono text-xs">
+                    {pendingPermission.patterns.join(", ")}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              onClick={() => {
+                if (!pendingPermission) return;
+                void window.glass.replyPermission({
+                  requestID: pendingPermission.id,
+                  reply: "reject",
+                });
+                setPendingPermission(null);
+              }}
+              variant="outline"
+            >
+              Deny
+            </Button>
+            <Button
+              onClick={() => {
+                if (!pendingPermission) return;
+                void window.glass.replyPermission({
+                  requestID: pendingPermission.id,
+                  reply: "once",
+                });
+                setPendingPermission(null);
+              }}
+              variant="outline"
+            >
+              Allow once
+            </Button>
+            <Button
+              onClick={() => {
+                if (!pendingPermission) return;
+                void window.glass.replyPermission({
+                  requestID: pendingPermission.id,
+                  reply: "always",
+                });
+                setPendingPermission(null);
+              }}
+            >
+              Allow always
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={pluginsOpen} onOpenChange={setPluginsOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Plugins</DialogTitle>
+            <DialogDescription>
+              Connect MCP servers and external tools to extend Glass.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col items-center gap-3 py-8 text-center">
+            <Plug className="size-10 text-zinc-300 dark:text-zinc-600" />
+            <p className="text-sm text-zinc-500 dark:text-zinc-400">
+              No plugins connected yet. Configure MCP servers in your opencode
+              config to see them here.
+            </p>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={automationsOpen} onOpenChange={setAutomationsOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Automations</DialogTitle>
+            <DialogDescription>
+              Create automated workflows triggered by events or schedules.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col items-center gap-3 py-8 text-center">
+            <Workflow className="size-10 text-zinc-300 dark:text-zinc-600" />
+            <p className="text-sm text-zinc-500 dark:text-zinc-400">
+              Automations are coming soon. You'll be able to create workflows
+              that run automatically.
+            </p>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Toaster
+        position="bottom-right"
+        theme={theme}
+        toastOptions={{
+          className: "rounded-xl text-sm",
+        }}
+      />
     </TooltipProvider>
   );
 }
@@ -1780,7 +2029,7 @@ function SidebarSessionRow({
     return (
       <div
         className={cn(
-          "flex w-full items-center rounded-2xl px-4 py-2.5",
+          "flex w-full items-center rounded-2xl px-4 py-2",
           active
             ? "bg-black/6 dark:bg-[#2a2c31]"
             : "bg-black/4 dark:bg-white/3"
@@ -1804,7 +2053,7 @@ function SidebarSessionRow({
   return (
     <div
       className={cn(
-        "group flex w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-4 py-2.5 text-left transition",
+        "group flex w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-4 py-2 text-left transition",
         active
           ? "bg-black/6 text-zinc-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] dark:bg-[#2a2c31] dark:text-zinc-100 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
           : "text-zinc-700 hover:bg-black/4 dark:text-zinc-200 dark:hover:bg-white/3"
@@ -1842,42 +2091,61 @@ function SidebarSessionRow({
 
 function SidebarSessionGroup({
   activeSessionId,
+  collapsed,
   deleteSession,
   loadSession,
   renameSession,
   sessions,
   title,
+  toggleCollapsed,
 }: {
   activeSessionId: string | null;
+  collapsed: boolean;
   deleteSession: (sessionId: string) => Promise<void>;
   loadSession: (session: SidebarSession) => Promise<void>;
   renameSession: (sessionId: string, title: string) => Promise<void>;
   sessions: SidebarSession[];
   title: string;
+  toggleCollapsed: () => void;
 }) {
   return (
     <section>
-      <div className="mb-2 flex items-center justify-between px-1 text-sm text-zinc-500 dark:text-zinc-500/90">
-        <span className="min-w-0 truncate">{title}</span>
+      <div className="mb-1.5 flex items-center justify-between px-1 text-[13px] font-medium tracking-[0.01em] text-zinc-500/90 dark:text-zinc-500/80">
+        <button
+          aria-expanded={!collapsed}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 text-left"
+          onClick={toggleCollapsed}
+          type="button"
+        >
+          <span className="min-w-0 truncate">{title}</span>
+          <ChevronDown
+            className={cn(
+              "size-3 shrink-0 transition-transform",
+              collapsed && "-rotate-90"
+            )}
+          />
+        </button>
       </div>
-      <div className="space-y-1">
-        {sessions.length === 0 ? (
-          <div className="px-3 py-3 text-zinc-500 dark:text-zinc-500/90">
-            No chats yet
-          </div>
-        ) : (
-          sessions.map((session) => (
-            <SidebarSessionRow
-              active={session.id === activeSessionId}
-              deleteSession={deleteSession}
-              key={`${session.workspacePath ?? "local"}-${session.id}`}
-              loadSession={loadSession}
-              renameSession={renameSession}
-              session={session}
-            />
-          ))
-        )}
-      </div>
+      {!collapsed && (
+        <div className="space-y-1">
+          {sessions.length === 0 ? (
+            <div className="px-3 py-3 text-zinc-500 dark:text-zinc-500/90">
+              No chats yet
+            </div>
+          ) : (
+            sessions.map((session) => (
+              <SidebarSessionRow
+                active={session.id === activeSessionId}
+                deleteSession={deleteSession}
+                key={`${session.workspacePath ?? "local"}-${session.id}`}
+                loadSession={loadSession}
+                renameSession={renameSession}
+                session={session}
+              />
+            ))
+          )}
+        </div>
+      )}
     </section>
   );
 }
@@ -1910,13 +2178,13 @@ function SidebarProjectGroup({
   }
 
   return (
-    <section className="space-y-1">
+    <section className="space-y-0.5">
       <button
         className={cn(
-          "flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-left transition hover:bg-black/4 dark:hover:bg-white/4",
+          "flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-1.5 text-left transition hover:bg-black/4 dark:hover:bg-white/4",
           isActiveProject
-            ? "text-zinc-900 dark:text-zinc-100"
-            : "text-zinc-700 dark:text-zinc-200"
+            ? "text-zinc-800 dark:text-zinc-100"
+            : "text-zinc-600 dark:text-zinc-300"
         )}
         onClick={toggleCollapsed}
         title={workspacePath}
@@ -1926,7 +2194,7 @@ function SidebarProjectGroup({
           ? <Folder className="size-4 shrink-0 text-zinc-400 dark:text-zinc-400/90" />
           : <FolderOpen className="size-4 shrink-0 text-zinc-400 dark:text-zinc-400/90" />
         }
-        <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
+        <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{title}</span>
         <ChevronDown
           className={cn(
             "size-3.5 shrink-0 text-zinc-400 transition-transform dark:text-zinc-500/90",
@@ -1935,7 +2203,7 @@ function SidebarProjectGroup({
         />
       </button>
       {!collapsed && (
-        <div className="space-y-1 pl-7">
+        <div className="space-y-0.5 pl-7">
           {sessions.map((session) => (
             <SidebarSessionRow
               active={session.id === activeSessionId}
@@ -2119,7 +2387,7 @@ function CommandPalette({
             )}
             {sessions.length > 0 && (
               <CommandGroup heading="Recent chats">
-                {sessions.slice(0, 8).map((session) => (
+                {sessions.map((session) => (
                   <CommandItem
                     key={session.id}
                     onSelect={() => {
