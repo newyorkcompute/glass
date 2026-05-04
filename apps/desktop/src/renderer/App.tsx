@@ -11,6 +11,7 @@ import {
   Hand,
   KeyRound,
   ListChecks,
+  Loader2,
   Mail,
   MessageSquare,
   Moon,
@@ -1485,6 +1486,7 @@ export function App() {
                               isActiveProject={
                                 workspaceContext.path === group.workspacePath
                               }
+                              isStreaming={isStreaming}
                               key={group.key}
                               loadSession={loadSession}
                               renameSession={renameSession}
@@ -1502,6 +1504,7 @@ export function App() {
                       activeSessionId={opencodeSessionId}
                       collapsed={chatsCollapsed}
                       deleteSession={deleteSession}
+                      isStreaming={isStreaming}
                       loadSession={loadSession}
                       renameSession={renameSession}
                       sessions={localSessionGroup?.sessions ?? []}
@@ -1782,7 +1785,7 @@ export function App() {
             </header>
 
             {messages.length > 0 || loadingView ? (
-              <Conversation className="min-h-0 flex-1 pt-14">
+              <Conversation key={opencodeSessionId ?? "new"} className="min-h-0 flex-1 pt-14">
                 <ConversationContent className="mx-auto w-full max-w-3xl gap-5 px-6 py-8">
                   {messages.map((message) => (
                     <Message from={message.role} key={message.id}>
@@ -2013,12 +2016,14 @@ export function App() {
 function SidebarSessionRow({
   active,
   deleteSession,
+  isStreaming,
   loadSession,
   renameSession,
   session,
 }: {
   active: boolean;
   deleteSession: (sessionId: string) => Promise<void>;
+  isStreaming: boolean;
   loadSession: (session: SidebarSession) => Promise<void>;
   renameSession: (sessionId: string, title: string) => Promise<void>;
   session: SidebarSession;
@@ -2087,20 +2092,26 @@ function SidebarSessionRow({
         {session.title || "Untitled chat"}
       </span>
       <span className="relative shrink-0">
-        <span className="text-xs text-zinc-400 transition-opacity group-hover:opacity-0 dark:text-zinc-500/90">
-          {formatRelativeTime(session.updatedAt)}
-        </span>
-        <button
-          className="absolute inset-0 flex items-center justify-end rounded-md text-zinc-400 opacity-0 transition-opacity hover:text-red-600 group-hover:opacity-100 dark:text-zinc-500/90 dark:hover:text-red-400"
-          onClick={(event) => {
-            event.stopPropagation();
-            void deleteSession(session.id);
-          }}
-          title="Delete chat"
-          type="button"
-        >
-          <Trash2 className="size-3.5" />
-        </button>
+        {active && isStreaming ? (
+          <Loader2 className="size-3.5 animate-spin text-zinc-400 dark:text-zinc-500" />
+        ) : (
+          <>
+            <span className="text-xs text-zinc-400 transition-opacity group-hover:opacity-0 dark:text-zinc-500/90">
+              {formatRelativeTime(session.updatedAt)}
+            </span>
+            <button
+              className="absolute inset-0 flex items-center justify-end rounded-md text-zinc-400 opacity-0 transition-opacity hover:text-red-600 group-hover:opacity-100 dark:text-zinc-500/90 dark:hover:text-red-400"
+              onClick={(event) => {
+                event.stopPropagation();
+                void deleteSession(session.id);
+              }}
+              title="Delete chat"
+              type="button"
+            >
+              <Trash2 className="size-3.5" />
+            </button>
+          </>
+        )}
       </span>
     </div>
   );
@@ -2110,6 +2121,7 @@ function SidebarSessionGroup({
   activeSessionId,
   collapsed,
   deleteSession,
+  isStreaming,
   loadSession,
   renameSession,
   sessions,
@@ -2119,6 +2131,7 @@ function SidebarSessionGroup({
   activeSessionId: string | null;
   collapsed: boolean;
   deleteSession: (sessionId: string) => Promise<void>;
+  isStreaming: boolean;
   loadSession: (session: SidebarSession) => Promise<void>;
   renameSession: (sessionId: string, title: string) => Promise<void>;
   sessions: SidebarSession[];
@@ -2154,6 +2167,7 @@ function SidebarSessionGroup({
               <SidebarSessionRow
                 active={session.id === activeSessionId}
                 deleteSession={deleteSession}
+                isStreaming={session.id === activeSessionId && isStreaming}
                 key={`${session.workspacePath ?? "local"}-${session.id}`}
                 loadSession={loadSession}
                 renameSession={renameSession}
@@ -2172,6 +2186,7 @@ function SidebarProjectGroup({
   collapsed,
   deleteSession,
   isActiveProject,
+  isStreaming,
   loadSession,
   renameSession,
   sessions,
@@ -2183,6 +2198,7 @@ function SidebarProjectGroup({
   collapsed: boolean;
   deleteSession: (sessionId: string) => Promise<void>;
   isActiveProject: boolean;
+  isStreaming: boolean;
   loadSession: (session: SidebarSession) => Promise<void>;
   renameSession: (sessionId: string, title: string) => Promise<void>;
   sessions: SidebarSession[];
@@ -2225,6 +2241,7 @@ function SidebarProjectGroup({
             <SidebarSessionRow
               active={session.id === activeSessionId}
               deleteSession={deleteSession}
+              isStreaming={session.id === activeSessionId && isStreaming}
               key={`${session.workspacePath ?? "local"}-${session.id}`}
               loadSession={loadSession}
               renameSession={renameSession}
