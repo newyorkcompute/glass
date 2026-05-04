@@ -191,6 +191,8 @@ export type GlassBridge = {
     reply: "once" | "always" | "reject";
     message?: string;
   }) => Promise<void>;
+  getSecrets: () => Promise<{ apiKey: string }>;
+  setSecrets: (payload: { apiKey: string }) => Promise<void>;
   sendChatMessage: (
     payload: SendChatMessagePayload
   ) => Promise<SendChatMessageResult>;

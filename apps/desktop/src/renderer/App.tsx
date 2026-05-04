@@ -952,7 +952,6 @@ export function App() {
         : "anthropic";
 
     setProvider(nextProvider);
-    setApiKey(localStorage.getItem("glass.demoApiKey") ?? "");
     setModel(
       localStorage.getItem("glass.demoModel")?.trim() ||
         providerDefaults[nextProvider].model
@@ -969,6 +968,24 @@ export function App() {
     setChatsCollapsed(localStorage.getItem("glass.chatsCollapsed") === "true");
     setPlanMode(localStorage.getItem("glass.planMode") === "true");
     setPermissionMode(getStoredPermissionMode());
+
+    void (async () => {
+      try {
+        const secrets = await window.glass.getSecrets();
+        let key = secrets.apiKey ?? "";
+
+        const legacyKey = localStorage.getItem("glass.demoApiKey");
+        if (!key && legacyKey) {
+          key = legacyKey;
+          await window.glass.setSecrets({ apiKey: key });
+          localStorage.removeItem("glass.demoApiKey");
+        }
+
+        setApiKey(key);
+      } catch {
+        setApiKey(localStorage.getItem("glass.demoApiKey") ?? "");
+      }
+    })();
   }, []);
 
   useEffect(() => {
@@ -1237,9 +1254,9 @@ export function App() {
 
   const saveSettings = () => {
     localStorage.setItem("glass.modelProvider", provider);
-    localStorage.setItem("glass.demoApiKey", apiKey);
     localStorage.setItem("glass.demoModel", model);
     localStorage.setItem("glass.modelBaseUrl", baseUrl);
+    void window.glass.setSecrets({ apiKey });
     setSettingsOpen(false);
   };
 
@@ -1530,7 +1547,7 @@ export function App() {
                   <DialogHeader>
                     <DialogTitle>Settings</DialogTitle>
                     <DialogDescription>
-                      Configure Glass appearance, AI provider, and permissions.
+                      Configure Glass appearance, AI provider, and permissions. API keys are encrypted via your system keychain.
                     </DialogDescription>
                   </DialogHeader>
                   <div className="space-y-6 py-2">

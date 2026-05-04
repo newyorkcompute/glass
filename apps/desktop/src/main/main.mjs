@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
-import { access } from "node:fs/promises";
-import { app, BrowserWindow, dialog, ipcMain } from "electron";
+import { access, readFile, writeFile, mkdir } from "node:fs/promises";
+import { app, BrowserWindow, dialog, ipcMain, safeStorage } from "electron";
 import { createOpencodeClient } from "@opencode-ai/sdk/v2/client";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
@@ -18,6 +18,81 @@ let opencodeEventLoop;
 let activeWorkspacePath = workspaceRoot;
 let recentWorkspacePaths = [workspaceRoot];
 const sessionPermissionModes = new Map();
+
+// ---------------------------------------------------------------------------
+// Secrets store — encrypts values via OS keychain (safeStorage)
+// ---------------------------------------------------------------------------
+
+function getSecretsPath() {
+  return path.join(app.getPath("userData"), "secrets.json");
+}
+
+async function readSecrets() {
+  try {
+    const raw = await readFile(getSecretsPath(), "utf-8");
+    const stored = JSON.parse(raw);
+    const secrets = {};
+
+    for (const [key, value] of Object.entries(stored)) {
+      if (typeof value !== "string") continue;
+      try {
+        if (safeStorage.isEncryptionAvailable()) {
+          secrets[key] = safeStorage.decryptString(Buffer.from(value, "base64"));
+        } else {
+          secrets[key] = value;
+        }
+      } catch {
+        secrets[key] = value;
+      }
+    }
+
+    return secrets;
+  } catch {
+    return {};
+  }
+}
+
+async function writeSecrets(secrets) {
+  const stored = {};
+
+  for (const [key, value] of Object.entries(secrets)) {
+    if (typeof value !== "string" || !value) continue;
+    if (safeStorage.isEncryptionAvailable()) {
+      stored[key] = safeStorage.encryptString(value).toString("base64");
+    } else {
+      appendLog("glass", "WARNING: safeStorage unavailable — storing secret in plaintext.");
+      stored[key] = value;
+    }
+  }
+
+  const dir = path.dirname(getSecretsPath());
+  await mkdir(dir, { recursive: true });
+
+  const existing = await readSecretsRaw();
+  const merged = { ...existing, ...stored };
+  await writeFile(getSecretsPath(), JSON.stringify(merged, null, 2), "utf-8");
+}
+
+async function readSecretsRaw() {
+  try {
+    return JSON.parse(await readFile(getSecretsPath(), "utf-8"));
+  } catch {
+    return {};
+  }
+}
+
+async function getSecrets() {
+  const secrets = await readSecrets();
+  return { apiKey: secrets.apiKey ?? "" };
+}
+
+async function setSecrets(_event, payload = {}) {
+  const toStore = {};
+  if (typeof payload.apiKey === "string") {
+    toStore.apiKey = payload.apiKey;
+  }
+  await writeSecrets(toStore);
+}
 
 const knownPermissions = [
   "read",
@@ -1248,6 +1323,8 @@ ipcMain.handle("session:abort", abortSession);
 ipcMain.handle("session:delete", deleteSession);
 ipcMain.handle("session:rename", renameSession);
 ipcMain.handle("permission:reply", replyPermission);
+ipcMain.handle("secrets:get", getSecrets);
+ipcMain.handle("secrets:set", setSecrets);
 ipcMain.handle("chat:send", sendPrompt);
 
 app.whenReady().then(() => {
