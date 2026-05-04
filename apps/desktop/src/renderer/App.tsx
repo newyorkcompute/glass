@@ -287,48 +287,54 @@ function findLastPendingAssistantIndex(messages: ChatMessage[]) {
   return -1;
 }
 
-function replacePendingAssistant(
+function isEmptyAssistant(message: ChatMessage) {
+  return !message.content && !message.reasoning && (!message.tools || message.tools.length === 0);
+}
+
+function ensureAssistantMessage(
   messages: ChatMessage[],
   messageID: string,
-  updater: (content: string) => string
+  updater?: (message: ChatMessage) => Partial<ChatMessage>
 ): ChatMessage[] {
   const existingIndex = messages.findIndex((message) => message.id === messageID);
 
   if (existingIndex !== -1) {
+    if (!updater) return messages;
     return messages.map((message, index) =>
       index === existingIndex
-        ? {
-            ...message,
-            pending: false,
-            content: updater(message.pending ? "" : message.content),
-          }
+        ? { ...message, ...updater(message) }
         : message
     );
   }
 
   const pendingIndex = findLastPendingAssistantIndex(messages);
 
-  if (pendingIndex !== -1) {
+  if (pendingIndex !== -1 && isEmptyAssistant(messages[pendingIndex])) {
     return messages.map((message, index) =>
       index === pendingIndex
         ? {
+            ...message,
             id: messageID,
-            role: "assistant" as const,
-            pending: false,
-            content: updater(""),
+            ...(updater ? updater(message) : {}),
           }
         : message
     );
   }
 
+  const base: ChatMessage = { id: messageID, role: "assistant", content: "", pending: true };
+
+  if (pendingIndex !== -1) {
+    return [
+      ...messages.map((message, index) =>
+        index === pendingIndex ? { ...message, pending: false } : message
+      ),
+      { ...base, ...(updater ? updater(base) : {}) },
+    ];
+  }
+
   return [
     ...messages,
-    {
-      id: messageID,
-      role: "assistant" as const,
-      content: updater(""),
-      pending: false,
-    },
+    { ...base, ...(updater ? updater(base) : {}) },
   ];
 }
 
@@ -431,30 +437,6 @@ function sameChatView(left: ChatView, right: ChatView) {
   );
 }
 
-function upsertMessage(
-  messages: ChatMessage[],
-  messageID: string,
-  updater: (message: ChatMessage) => ChatMessage
-): ChatMessage[] {
-  const existingIndex = messages.findIndex((message) => message.id === messageID);
-
-  if (existingIndex === -1) {
-    const pendingIndex = findLastPendingAssistantIndex(messages);
-
-    if (pendingIndex === -1) {
-      return messages;
-    }
-
-    return messages.map((message, index) =>
-      index === pendingIndex ? updater({ ...message, id: messageID }) : message
-    );
-  }
-
-  return messages.map((message, index) =>
-    index === existingIndex ? updater(message) : message
-  );
-}
-
 function upsertTool(tools: ToolCallSummary[] | undefined, nextTool: ToolCallSummary) {
   const currentTools = tools ?? [];
   const existingIndex = currentTools.findIndex((tool) => tool.id === nextTool.id);
@@ -540,6 +522,7 @@ export function App() {
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null);
   const [sessions, setSessions] = useState<SidebarSession[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const messagesRef = useRef<ChatMessage[]>([]);
   const [workspaceContext, setWorkspaceContext] = useState<WorkspaceContext>({
     hasWorkspace: true,
     name: "glass",
@@ -549,7 +532,12 @@ export function App() {
     branches: [],
     recentWorkspaces: [],
   });
-  const [opencodeSessionId, setOpencodeSessionId] = useState<string | null>(null);
+  const [opencodeSessionId, _setOpencodeSessionId] = useState<string | null>(null);
+  const opencodeSessionIdRef = useRef<string | null>(null);
+  const setOpencodeSessionId = useCallback((id: string | null) => {
+    opencodeSessionIdRef.current = id;
+    _setOpencodeSessionId(id);
+  }, []);
   const [input, setInput] = useState("");
   const [chatStatus, setChatStatus] = useState<"ready" | "submitted">("ready");
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -570,6 +558,7 @@ export function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const activeAssistantMessageIdRef = useRef<string | null>(null);
+  messagesRef.current = messages;
 
   const runtimeCopy = useMemo(() => {
     if (!runtimeStatus) {
@@ -754,6 +743,11 @@ export function App() {
 
   const handleOpencodeEvent = useCallback(
     (event: OpencodeEvent) => {
+      const currentSessionId = opencodeSessionIdRef.current;
+      const isOurSession = (sessionID: string) =>
+        sessionID === currentSessionId ||
+        (currentSessionId === null && findLastPendingAssistantIndex(messagesRef.current) !== -1);
+
       switch (event.type) {
         case "session.created":
         case "session.updated":
@@ -762,26 +756,26 @@ export function App() {
           return;
         }
         case "message.updated": {
-          if (event.sessionID !== opencodeSessionId || event.info.role !== "assistant") {
+          if (!isOurSession(event.sessionID) || event.info.role !== "assistant") {
             return;
+          }
+
+          if (currentSessionId === null) {
+            setOpencodeSessionId(event.sessionID);
           }
 
           activeAssistantMessageIdRef.current = event.info.id;
           setMessages((current) =>
-            replacePendingAssistant(current, event.info.id, (content) => content)
+            ensureAssistantMessage(current, event.info.id)
           );
           return;
         }
         case "message.part.delta": {
-          if (event.sessionID !== opencodeSessionId) {
-            return;
-          }
-
           return;
         }
         case "message.part.updated": {
           if (
-            event.sessionID !== opencodeSessionId ||
+            !isOurSession(event.sessionID) ||
             event.part.messageID !== activeAssistantMessageIdRef.current
           ) {
             return;
@@ -789,20 +783,16 @@ export function App() {
 
           if (event.part.type === "text" && !event.part.ignored) {
             setMessages((current) =>
-              replacePendingAssistant(
-                current,
-                event.part.messageID,
-                () => event.part.text ?? ""
-              )
+              ensureAssistantMessage(current, event.part.messageID, () => ({
+                content: event.part.text ?? "",
+              }))
             );
             return;
           }
 
           if (event.part.type === "reasoning" && !event.part.ignored) {
             setMessages((current) =>
-              upsertMessage(current, event.part.messageID, (message) => ({
-                ...message,
-                pending: true,
+              ensureAssistantMessage(current, event.part.messageID, (message) => ({
                 reasoning: event.part.text ?? message.reasoning,
               }))
             );
@@ -811,9 +801,7 @@ export function App() {
 
           if (event.part.type === "tool" && event.part.tool && event.part.state) {
             setMessages((current) =>
-              upsertMessage(current, event.part.messageID, (message) => ({
-                ...message,
-                pending: true,
+              ensureAssistantMessage(current, event.part.messageID, (message) => ({
                 tools: upsertTool(message.tools, {
                   id: event.part.callID ?? event.part.id,
                   name: event.part.tool ?? "tool",
@@ -830,7 +818,7 @@ export function App() {
           return;
         }
         case "session.error": {
-          if (event.sessionID && event.sessionID !== opencodeSessionId) {
+          if (event.sessionID && !isOurSession(event.sessionID)) {
             return;
           }
 
@@ -856,7 +844,7 @@ export function App() {
           return;
         }
         case "session.idle": {
-          if (event.sessionID === opencodeSessionId) {
+          if (isOurSession(event.sessionID)) {
             activeAssistantMessageIdRef.current = null;
             setMessages((current) => {
               const pendingIndex = findLastPendingAssistantIndex(current);
@@ -882,7 +870,7 @@ export function App() {
           return;
       }
     },
-    [loadSession, opencodeSessionId, refreshSessions]
+    [refreshSessions]
   );
 
   useEffect(() => {
@@ -1027,9 +1015,7 @@ export function App() {
         id: assistantId,
         role: "assistant",
         pending: true,
-        content: runtimeStatus?.running
-          ? "Thinking with local opencode..."
-          : "Starting local opencode, then sending your prompt...",
+        content: "",
       },
     ]);
 
@@ -2110,7 +2096,22 @@ function UserMessageParts({ message }: { message: ChatMessage }) {
   );
 }
 
+function ThinkingIndicator() {
+  return (
+    <div className="flex items-center gap-1.5 py-1">
+      <span className="size-2 animate-pulse rounded-full bg-zinc-400 dark:bg-zinc-500" style={{ animationDelay: "0ms" }} />
+      <span className="size-2 animate-pulse rounded-full bg-zinc-400 dark:bg-zinc-500" style={{ animationDelay: "150ms" }} />
+      <span className="size-2 animate-pulse rounded-full bg-zinc-400 dark:bg-zinc-500" style={{ animationDelay: "300ms" }} />
+    </div>
+  );
+}
+
 function AssistantMessageParts({ message }: { message: ChatMessage }) {
+  const hasContent = Boolean(message.content);
+  const hasReasoning = Boolean(message.reasoning);
+  const hasTools = (message.tools?.length ?? 0) > 0;
+  const isEmpty = !hasContent && !hasReasoning && !hasTools;
+
   return (
     <div className="grid gap-3">
       {message.reasoning && (
@@ -2142,6 +2143,8 @@ function AssistantMessageParts({ message }: { message: ChatMessage }) {
       ))}
 
       {message.content ? <MessageResponse>{message.content}</MessageResponse> : null}
+
+      {message.pending && isEmpty && <ThinkingIndicator />}
     </div>
   );
 }
