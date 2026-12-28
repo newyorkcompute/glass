@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  formatError,
+  messageSummary,
+  normalizeEventPayload,
+  promptParts,
+  safePromptAttachments,
+  splitModelSelection,
+  titleFromPrompt,
+  unwrap,
+} from "./opencode-data.mjs";
+
+describe("splitModelSelection", () => {
+  it.each([
+    ["anthropic", "anthropic/claude-x", "anthropic", "claude-x"],
+    ["anthropic", "claude-x", "anthropic", "claude-x"],
+    ["openrouter", "anthropic/claude-x", "openrouter", "anthropic/claude-x"],
+    ["openrouter", "openrouter/google/gemini", "openrouter", "google/gemini"],
+    ["custom", "local/llama/8b", "local", "llama/8b"],
+    ["custom", "llama", "custom", "llama"],
+  ])("splits %s model %s", (provider, model, providerID, modelID) => {
+    expect(splitModelSelection({ provider, model })).toEqual({ providerID, modelID });
+  });
+
+  it("asks for a model when none is chosen", () => {
+    expect(() => splitModelSelection({ provider: "openai", model: "  " })).toThrow(
+      /Choose a model/
+    );
+  });
+});
+
+describe("normalizeEventPayload", () => {
+  it("gives the same event for the sync and direct forms", () => {
+    const part = { id: "p1", type: "text", text: "hi" };
+    const expected = { type: "message.part.updated", sessionID: "s1", part };
+
+    expect(
+      normalizeEventPayload({
+        type: "sync",
+        name: "message.part.updated.1",
+        data: { sessionID: "s1", part },
+      })
+    ).toEqual(expected);
+    expect(
+      normalizeEventPayload({
+        type: "message.part.updated",
+        properties: { sessionID: "s1", part },
+      })
+    ).toEqual(expected);
+  });
+
+  it("turns a session error into readable text", () => {
+    expect(
+      normalizeEventPayload({
+        type: "session.error",
+        properties: { error: { name: "APIError", data: { message: "Bad key" } } },
+      })
+    ).toEqual({ type: "session.error", sessionID: null, error: "Bad key" });
+  });
+
+  it("ignores events it does not know", () => {
+    expect(normalizeEventPayload(undefined)).toBeNull();
+    expect(normalizeEventPayload({ type: "new.event", properties: {} })).toBeNull();
+    expect(normalizeEventPayload({ type: "sync", name: "new.1", data: {} })).toBeNull();
+  });
+});
+
+describe("messageSummary", () => {
+  const info = { id: "m1", role: "assistant" };
+
+  it("collects text, reasoning, tools and files", () => {
+    expect(
+      messageSummary({
+        info,
+        parts: [
+          { type: "reasoning", text: "thinking" },
+          { type: "text", text: "Hello" },
+          { type: "text", text: "hidden", ignored: true },
+          { type: "tool", callID: "c1", tool: "bash", state: { status: "running" } },
+          {
+            type: "tool",
+            callID: "c1",
+            tool: "bash",
+            state: { status: "completed", input: { command: "ls" }, output: "a.txt" },
+          },
+          { type: "file", url: "file:///a.png", filename: "a.png", mime: "image/png" },
+        ],
+      })
+    ).toEqual({
+      id: "m1",
+      role: "assistant",
+      content: "Hello",
+      reasoning: "thinking",
+      attachments: [{ filename: "a.png", mediaType: "image/png", url: "file:///a.png" }],
+      tools: [
+        {
+          id: "c1",
+          name: "bash",
+          title: undefined,
+          state: "completed",
+          input: '{\n  "command": "ls"\n}',
+          output: "a.txt",
+          error: undefined,
+        },
+      ],
+    });
+  });
+
+  it("skips empty messages and compaction summaries", () => {
+    expect(messageSummary({ info, parts: [] })).toBeNull();
+    expect(
+      messageSummary({
+        info: { ...info, summary: true },
+        parts: [{ type: "text", text: "summary" }],
+      })
+    ).toBeNull();
+  });
+});
+
+describe("prompt input", () => {
+  it("drops malformed attachments and trims the rest", () => {
+    expect(
+      safePromptAttachments([
+        null,
+        { url: "", mediaType: "image/png" },
+        { url: "data:x" },
+        { url: " data:y ", mediaType: " text/plain ", filename: " " },
+      ])
+    ).toEqual([{ url: "data:y", mediaType: "text/plain", filename: undefined }]);
+  });
+
+  it("puts text before files and leaves out empty text", () => {
+    const file = { url: "data:y", mediaType: "text/plain", filename: "y.txt" };
+
+    expect(promptParts("hi", [file]).map((part) => part.type)).toEqual(["text", "file"]);
+    expect(promptParts("", [file])).toEqual([
+      { type: "file", mime: "text/plain", filename: "y.txt", url: "data:y" },
+    ]);
+  });
+
+  it("makes a short one-line title", () => {
+    expect(titleFromPrompt("  fix\n\nthe   bug ")).toBe("fix the bug");
+    expect(titleFromPrompt("x".repeat(200))).toHaveLength(80);
+    expect(titleFromPrompt("  ")).toBe("Glass chat");
+  });
+});
+
+describe("errors", () => {
+  it.each([
+    [undefined, "Unknown error"],
+    ["plain", "plain"],
+    [new Error("boom"), "boom"],
+    [{ data: { message: "inner" }, message: "outer" }, "inner"],
+    [{ name: "NotFound" }, "NotFound"],
+    [{ code: 1 }, '{"code":1}'],
+  ])("formats %o", (error, text) => {
+    expect(formatError(error)).toBe(text);
+  });
+
+  it("unwraps data and names the step that failed", () => {
+    expect(unwrap({ data: { id: "s1" } }, "Loading")).toEqual({ id: "s1" });
+    expect(() => unwrap({ error: "nope" }, "Loading")).toThrow("Loading failed: nope");
+    expect(() => unwrap({}, "Loading")).toThrow(/empty response/);
+  });
+});

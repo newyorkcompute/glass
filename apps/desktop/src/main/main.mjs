@@ -6,6 +6,23 @@ import { fileURLToPath } from "node:url";
 import net from "node:net";
 import path from "node:path";
 
+import {
+  formatError,
+  messageSummary,
+  normalizeEventPayload,
+  promptParts,
+  safePromptAttachments,
+  splitModelSelection,
+  titleFromPrompt,
+  unwrap,
+} from "./opencode-data.mjs";
+import {
+  normalizePermissionMode,
+  permissionReplyForMode,
+  permissionRulesForMode,
+  readOnlyPermissions,
+} from "./permissions.mjs";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const workspaceRoot = path.resolve(__dirname, "../../../..");
 
@@ -93,33 +110,6 @@ async function setSecrets(_event, payload = {}) {
   }
   await writeSecrets(toStore);
 }
-
-const knownPermissions = [
-  "read",
-  "list",
-  "glob",
-  "grep",
-  "lsp",
-  "edit",
-  "bash",
-  "task",
-  "external_directory",
-  "todowrite",
-  "question",
-  "webfetch",
-  "websearch",
-  "doom_loop",
-  "skill",
-];
-
-const readOnlyPermissions = ["read", "list", "glob", "grep", "lsp"];
-const autoReviewAllowedPermissions = [
-  ...readOnlyPermissions,
-  "edit",
-  "todowrite",
-  "webfetch",
-  "websearch",
-];
 
 function getOpencodeUrl() {
   return opencodePort ? `http://127.0.0.1:${opencodePort}` : null;
@@ -461,123 +451,6 @@ function stopEventSubscription() {
   opencodeEventLoop = undefined;
 }
 
-function normalizeEventPayload(payload) {
-  if (!payload) {
-    return null;
-  }
-
-  if (payload.type === "sync") {
-    switch (payload.name) {
-      case "session.created.1":
-      case "session.updated.1":
-      case "session.deleted.1":
-        return {
-          type: payload.name.replace(".1", ""),
-          sessionID: payload.data.sessionID,
-          info: payload.data.info,
-        };
-      case "message.updated.1":
-        return {
-          type: "message.updated",
-          sessionID: payload.data.sessionID,
-          info: payload.data.info,
-        };
-      case "message.part.updated.1":
-        return {
-          type: "message.part.updated",
-          sessionID: payload.data.sessionID,
-          part: payload.data.part,
-        };
-      case "message.removed.1":
-        return {
-          type: "message.removed",
-          sessionID: payload.data.sessionID,
-          messageID: payload.data.messageID,
-        };
-      case "message.part.removed.1":
-        return {
-          type: "message.part.removed",
-          sessionID: payload.data.sessionID,
-          messageID: payload.data.messageID,
-          partID: payload.data.partID,
-        };
-      case "permission.asked.1":
-        return {
-          type: "permission.asked",
-          sessionID: payload.data.sessionID,
-          request: payload.data,
-        };
-      case "permission.replied.1":
-        return {
-          type: "permission.replied",
-          sessionID: payload.data.sessionID,
-          requestID: payload.data.requestID,
-          reply: payload.data.reply,
-        };
-      default:
-        return null;
-    }
-  }
-
-  switch (payload.type) {
-    case "session.created":
-    case "session.updated":
-    case "session.deleted":
-      return {
-        type: payload.type,
-        sessionID: payload.properties.sessionID,
-        info: payload.properties.info,
-      };
-    case "message.updated":
-      return {
-        type: "message.updated",
-        sessionID: payload.properties.sessionID,
-        info: payload.properties.info,
-      };
-    case "message.part.updated":
-      return {
-        type: "message.part.updated",
-        sessionID: payload.properties.sessionID,
-        part: payload.properties.part,
-      };
-    case "message.part.delta":
-      return {
-        type: "message.part.delta",
-        sessionID: payload.properties.sessionID,
-        messageID: payload.properties.messageID,
-        partID: payload.properties.partID,
-        field: payload.properties.field,
-        delta: payload.properties.delta,
-      };
-    case "session.error":
-      return {
-        type: "session.error",
-        sessionID: payload.properties.sessionID ?? null,
-        error: formatError(payload.properties.error),
-      };
-    case "session.idle":
-      return {
-        type: "session.idle",
-        sessionID: payload.properties.sessionID,
-      };
-    case "permission.asked":
-      return {
-        type: "permission.asked",
-        sessionID: payload.properties.sessionID,
-        request: payload.properties,
-      };
-    case "permission.replied":
-      return {
-        type: "permission.replied",
-        sessionID: payload.properties.sessionID,
-        requestID: payload.properties.requestID,
-        reply: payload.properties.reply,
-      };
-    default:
-      return null;
-  }
-}
-
 async function ensureEventSubscription() {
   if (opencodeEventLoop) {
     return opencodeEventLoop;
@@ -710,212 +583,6 @@ function stopOpencode() {
   return getRuntimeStatus({ message: "opencode stopped." });
 }
 
-function unwrap(result, label) {
-  if (result.error) {
-    throw new Error(`${label} failed: ${formatError(result.error)}`);
-  }
-
-  if (!result.data) {
-    throw new Error(`${label} failed: opencode returned an empty response.`);
-  }
-
-  return result.data;
-}
-
-function formatError(error) {
-  if (!error) {
-    return "Unknown error";
-  }
-
-  if (error instanceof Error) {
-    return error.message;
-  }
-
-  if (typeof error === "string") {
-    return error;
-  }
-
-  if (typeof error === "object") {
-    return String(
-      error.data?.message ??
-        error.message ??
-        error.name ??
-        error.data?.error ??
-        JSON.stringify(error)
-    );
-  }
-
-  return String(error);
-}
-
-function splitModelSelection(settings = {}) {
-  const provider = settings.provider ?? "anthropic";
-  const rawModel = String(settings.model ?? "").trim();
-
-  if (!rawModel) {
-    throw new Error("Choose a model in Settings before sending a prompt.");
-  }
-
-  if (provider === "custom") {
-    const [maybeProvider, ...modelParts] = rawModel.split("/");
-
-    return {
-      providerID: modelParts.length > 0 ? maybeProvider : "custom",
-      modelID: modelParts.length > 0 ? modelParts.join("/") : rawModel,
-    };
-  }
-
-  if (provider === "openrouter") {
-    return {
-      providerID: "openrouter",
-      modelID: rawModel.startsWith("openrouter/")
-        ? rawModel.slice("openrouter/".length)
-        : rawModel,
-    };
-  }
-
-  return {
-    providerID: provider,
-    modelID: rawModel.startsWith(`${provider}/`)
-      ? rawModel.slice(provider.length + 1)
-      : rawModel,
-  };
-}
-
-function titleFromPrompt(text) {
-  return text.replace(/\s+/g, " ").trim().slice(0, 80) || "Glass chat";
-}
-
-function assistantTextFromParts(parts = []) {
-  const text = parts
-    .filter(
-      (part) =>
-        part.type === "text" &&
-        typeof part.text === "string" &&
-        !part.ignored
-    )
-    .map((part) => part.text)
-    .join("\n")
-    .trim();
-
-  return text;
-}
-
-function reasoningTextFromParts(parts = []) {
-  return parts
-    .filter(
-      (part) =>
-        part.type === "reasoning" &&
-        typeof part.text === "string" &&
-        !part.ignored
-    )
-    .map((part) => part.text)
-    .join("\n\n")
-    .trim();
-}
-
-function safeStringify(value) {
-  if (value === undefined) {
-    return undefined;
-  }
-
-  if (typeof value === "string") {
-    return value;
-  }
-
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(value);
-  }
-}
-
-function toolSummariesFromParts(parts = []) {
-  const toolParts = parts.filter((part) => part.type === "tool");
-  const latestById = new Map();
-
-  for (const part of toolParts) {
-    const key = part.callID || part.id;
-
-    latestById.set(key, {
-      id: key,
-      name: part.tool,
-      title: part.state?.title,
-      state: part.state?.status ?? "pending",
-      input: safeStringify(part.state?.input),
-      output: safeStringify(part.state?.output),
-      error: part.state?.error,
-    });
-  }
-
-  return [...latestById.values()];
-}
-
-function attachmentsFromParts(parts = []) {
-  return parts
-    .filter((part) => part.type === "file" && typeof part.url === "string")
-    .map((part) => ({
-      filename: part.filename,
-      mediaType: part.mime ?? "application/octet-stream",
-      url: part.url,
-    }));
-}
-
-function permissionRule(permission, action) {
-  return {
-    permission,
-    pattern: "*",
-    action,
-  };
-}
-
-function normalizePermissionMode(mode) {
-  if (mode === "auto-review" || mode === "full-access") {
-    return mode;
-  }
-
-  return "default";
-}
-
-function permissionRulesForMode(mode) {
-  const normalizedMode = normalizePermissionMode(mode);
-
-  if (normalizedMode === "full-access") {
-    return knownPermissions.map((permission) => permissionRule(permission, "allow"));
-  }
-
-  if (normalizedMode === "auto-review") {
-    return knownPermissions.map((permission) =>
-      permissionRule(
-        permission,
-        autoReviewAllowedPermissions.includes(permission) ? "allow" : "ask"
-      )
-    );
-  }
-
-  return knownPermissions.map((permission) =>
-    permissionRule(
-      permission,
-      readOnlyPermissions.includes(permission) ? "allow" : "ask"
-    )
-  );
-}
-
-function permissionReplyForMode(mode, request) {
-  const normalizedMode = normalizePermissionMode(mode);
-  const permission = request?.permission;
-
-  if (normalizedMode === "full-access") {
-    return "always";
-  }
-
-  if (normalizedMode === "auto-review") {
-    return autoReviewAllowedPermissions.includes(permission) ? "once" : "reject";
-  }
-
-  return readOnlyPermissions.includes(permission) ? "always" : "reject";
-}
-
 async function handlePermissionRequest(client, request) {
   if (!request?.id) {
     return;
@@ -972,48 +639,6 @@ async function replyPermission(_event, payload = {}) {
   );
 }
 
-function safePromptAttachments(attachments = []) {
-  return attachments
-    .filter(
-      (attachment) =>
-        attachment &&
-        typeof attachment.url === "string" &&
-        attachment.url.trim() &&
-        typeof attachment.mediaType === "string" &&
-        attachment.mediaType.trim()
-    )
-    .map((attachment) => ({
-      filename:
-        typeof attachment.filename === "string" && attachment.filename.trim()
-          ? attachment.filename.trim()
-          : undefined,
-      mediaType: attachment.mediaType.trim(),
-      url: attachment.url.trim(),
-    }));
-}
-
-function promptParts(text, attachments = []) {
-  const parts = [];
-
-  if (text) {
-    parts.push({
-      type: "text",
-      text,
-    });
-  }
-
-  for (const attachment of attachments) {
-    parts.push({
-      type: "file",
-      mime: attachment.mediaType,
-      filename: attachment.filename,
-      url: attachment.url,
-    });
-  }
-
-  return parts;
-}
-
 function sessionSummary(session, workspacePath = activeWorkspacePath) {
   const isLocal = workspacePath === null;
 
@@ -1023,30 +648,6 @@ function sessionSummary(session, workspacePath = activeWorkspacePath) {
     updatedAt: session.time?.updated ?? session.time?.created ?? Date.now(),
     workspaceName: isLocal ? "Chats" : path.basename(workspacePath),
     workspacePath,
-  };
-}
-
-function messageSummary(message) {
-  const content = assistantTextFromParts(message.parts);
-  const reasoning = reasoningTextFromParts(message.parts);
-  const tools = toolSummariesFromParts(message.parts);
-  const attachments = attachmentsFromParts(message.parts);
-
-  if (!content && !reasoning && tools.length === 0 && attachments.length === 0) {
-    return null;
-  }
-
-  if (message.info.role === "assistant" && message.info.summary) {
-    return null;
-  }
-
-  return {
-    id: message.info.id,
-    role: message.info.role,
-    content,
-    attachments,
-    reasoning: reasoning || undefined,
-    tools,
   };
 }
 

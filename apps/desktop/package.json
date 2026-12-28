@@ -11,7 +11,8 @@
     "build": "vite build",
     "start": "electron .",
     "check": "electron --version",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.2.8",
@@ -48,6 +49,7 @@
     "concurrently": "^9.2.1",
     "cross-env": "^10.1.0",
     "nodemon": "^3.1.10",
+    "vitest": "^5.1.2",
     "wait-on": "^9.0.5"
   }
 }
