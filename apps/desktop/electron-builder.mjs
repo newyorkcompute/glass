@@ -40,7 +40,7 @@ export default {
     { from: "../../LICENSE", to: "LICENSE.txt" },
   ],
   npmRebuild: false,
-  // The release workflow uploads the files. See .github/workflows/release.yml.
+  // The release workflow uploads the files. See .github/workflows/installers.yml.
   publish: null,
   mac: {
     target: ["dmg", "zip"],
