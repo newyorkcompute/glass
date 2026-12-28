@@ -1,0 +1,116 @@
+name: Installers
+
+# Builds the installers for each system. A version tag also puts them in a draft
+# release, which a person then publishes.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/installers.yml
+      - apps/desktop/electron-builder.mjs
+      - apps/desktop/resources/**
+      - apps/desktop/scripts/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installers-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NX_DAEMON: "false"
+
+jobs:
+  package:
+    name: Package (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both Macs use the same macOS version. "macos-latest" moves on its own.
+        include:
+          - { name: Linux, os: ubuntu-latest, app: linux-unpacked/glass }
+          - { name: Windows, os: windows-latest, app: win-unpacked/Glass.exe }
+          - { name: Mac with Apple chip, os: macos-15, app: mac-arm64/Glass.app/Contents/MacOS/Glass }
+          - { name: Mac with Intel chip, os: macos-15-intel, app: mac/Glass.app/Contents/MacOS/Glass }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Use the tag as the version
+        if: github.ref_type == 'tag'
+        run: npm version "${GITHUB_REF_NAME#v}" --workspace=desktop --no-git-tag-version --allow-same-version
+      - name: Load the Mac signing certificate
+        if: runner.os == 'macOS' && github.ref_type == 'tag'
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        # An empty value would count as set, so pass on only what exists.
+        run: |
+          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            if [ -n "${!name}" ]; then
+              { echo "$name<<GLASS_END"; echo "${!name}"; echo "GLASS_END"; } >> "$GITHUB_ENV"
+            fi
+          done
+      - name: Build the installers
+        run: npm run package --workspace=desktop
+      # Ubuntu blocks the user namespaces that Chromium's sandbox needs.
+      - name: Allow the Chromium sandbox
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Open the packaged app
+        run: |
+          export GLASS_APP="$PWD/apps/desktop/dist/release/${{ matrix.app }}"
+          ${{ runner.os == 'Linux' && 'xvfb-run --auto-servernum' || '' }} npm run test:app --workspace=desktop
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-${{ matrix.os }}
+          path: |
+            apps/desktop/dist/release/*.dmg
+            apps/desktop/dist/release/*.zip
+            apps/desktop/dist/release/*.exe
+            apps/desktop/dist/release/*.AppImage
+            apps/desktop/dist/release/*.deb
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: app-check-${{ matrix.os }}
+          path: apps/desktop/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  draft-release:
+    name: Draft release
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installers-*
+          path: files
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" files/* --draft --generate-notes --title "Glass ${GITHUB_REF_NAME#v}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

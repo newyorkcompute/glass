@@ -54,6 +54,8 @@ import {
 } from "./runtime-config.mjs";
 import { createSecretStore } from "./secrets.mjs";
 import { draftSkillFromChat, isDraftSession } from "./skill-draft.mjs";
+import { readShellPath } from "./shell-path.mjs";
+import { addRecent, parseWorkspaces } from "./workspaces.mjs";
 import {
   builtinSkillsConfig,
   registerSkillHandlers,
@@ -68,7 +70,8 @@ import { registerWorkHandlers } from "./work-ipc.mjs";
 import { visibleMessages } from "./work-data.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const workspaceRoot = path.resolve(__dirname, "../../../..");
+// Running from source starts in this repository. The installed app starts with no folder.
+const sourceRoot = app.isPackaged ? null : path.resolve(__dirname, "../../../..");
 
 const addToolInput = createToolInputTracker();
 
@@ -81,14 +84,17 @@ let opencodeConfig;
 let customProvider;
 let gatewayUrl;
 const pluginPackages = createPluginPackages({
-  source: path.join(__dirname, "../../dist/opencode-plugin"),
+  source: app.isPackaged
+    ? path.join(process.resourcesPath, "opencode-plugin")
+    : path.join(__dirname, "../../dist/opencode-plugin"),
   log: (message) => appendLog("glass", message),
 });
 // What each custom endpoint last said it can run.
 const endpointModels = new Map();
 let opencodeLogs = [];
-let activeWorkspacePath = workspaceRoot;
-let recentWorkspacePaths = [workspaceRoot];
+let activeWorkspacePath = sourceRoot;
+let recentWorkspacePaths = sourceRoot ? [sourceRoot] : [];
+let shellPath;
 const sessionPermissionModes = new Map();
 const memory = createMemory({
   directory: path.join(app.getPath("userData"), "memory"),
@@ -314,7 +320,11 @@ async function pathExists(filePath) {
 
 async function checkOpencodeInstalled() {
   if (!opencodeCheck?.installed) {
-    opencodeCheck = await findOpencode(opencodeCandidates({ modulesDir: findModulesDir() }));
+    opencodeCheck = await findOpencode(
+      app.isPackaged
+        ? opencodeCandidates({ bundledDir: path.join(process.resourcesPath, "opencode") })
+        : opencodeCandidates({ modulesDir: findModulesDir() })
+    );
   }
 
   return opencodeCheck;
@@ -328,19 +338,39 @@ function getLocalDirectory() {
   return app.getPath("home");
 }
 
-function rememberWorkspace(workspacePath) {
-  recentWorkspacePaths = [
-    workspacePath,
-    ...recentWorkspacePaths.filter((recentPath) => recentPath !== workspacePath),
-  ].slice(0, 8);
+function getWorkspacesPath() {
+  return path.join(app.getPath("userData"), "workspaces.json");
+}
+
+async function restoreWorkspaces() {
+  const saved = await readFile(getWorkspacesPath(), "utf-8").then(parseWorkspaces, () => null);
+
+  if (saved) {
+    recentWorkspacePaths = saved.recent;
+    activeWorkspacePath = saved.active;
+  }
+}
+
+async function saveWorkspaces() {
+  try {
+    await writeFile(
+      getWorkspacesPath(),
+      JSON.stringify({ recent: recentWorkspacePaths, active: activeWorkspacePath }, null, 2),
+      "utf-8"
+    );
+  } catch (error) {
+    appendLog("glass", `Could not save your folders: ${formatError(error)}`);
+  }
 }
 
 async function setActiveWorkspace(workspacePath) {
   activeWorkspacePath = workspacePath;
 
   if (activeWorkspacePath) {
-    rememberWorkspace(activeWorkspacePath);
+    recentWorkspacePaths = addRecent(recentWorkspacePaths, activeWorkspacePath);
   }
+
+  await saveWorkspaces();
 
   const context = await getWorkspaceContext();
   mainWindow?.webContents.send("workspace:changed", context);
@@ -655,6 +685,8 @@ async function launchOpencode() {
 
   const config = await readRuntimeConfig();
   await prepareFolders();
+  shellPath ??= app.isPackaged ? readShellPath() : Promise.resolve(null);
+  const terminalPath = await shellPath;
   opencodePort = await getFreePort();
   opencodeLogs = [];
   appendLog("glass", `Starting opencode ${check.version} on 127.0.0.1:${opencodePort}`);
@@ -670,9 +702,10 @@ async function launchOpencode() {
       String(opencodePort),
     ],
     {
-      cwd: workspaceRoot,
+      cwd: sourceRoot ?? getLocalDirectory(),
       env: {
         ...process.env,
+        ...(terminalPath ? { PATH: terminalPath } : {}),
         OPENCODE_CONFIG_CONTENT: config,
         OPENCODE_SERVER_USERNAME: "opencode",
         OPENCODE_SERVER_PASSWORD: opencodePassword,
@@ -1383,11 +1416,12 @@ const servePreviews = registerWorkHandlers({
   isGitRepo,
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (!isOnlyInstance) {
     return;
   }
 
+  await restoreWorkspaces();
   servePreviews();
   createWindow();
   automations.start().catch((error) => {

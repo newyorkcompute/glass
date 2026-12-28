@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 const appDir = path.resolve(import.meta.dirname, "..");
+// Set to a packaged Glass program to test that instead of the build in dist/.
+const executablePath = process.env.GLASS_APP;
 
 test("the built app opens and starts opencode", async ({}, testInfo) => {
   // A throwaway home keeps the test away from real chats, keys and settings.
@@ -14,13 +16,14 @@ test("the built app opens and starts opencode", async ({}, testInfo) => {
   }
 
   const app = await electron.launch({
+    executablePath,
     args: [
-      appDir,
+      ...(executablePath ? [] : [appDir]),
       `--user-data-dir=${path.join(home, "user-data")}`,
       // Chromium refuses to run its sandbox as root, as in a container.
       ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []),
     ],
-    cwd: appDir,
+    cwd: executablePath ? home : appDir,
     env: {
       ...env,
       HOME: home,

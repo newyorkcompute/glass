@@ -105,6 +105,27 @@ yet. The first time you connect either, Glass walks you through creating your
 own: a Google OAuth client of type **Desktop app**, or a Slack app from a
 prefilled link. Notion and Linear need no setup.
 
+## Installers
+
+```bash
+npm run package --workspace=desktop   # installers for this computer, in apps/desktop/dist/release
+```
+
+Each system builds its own installer, because the bundled opencode program
+differs: a `.dmg` on macOS, a setup `.exe` on Windows, and an AppImage and a
+`.deb` on Linux. They include opencode, so nothing else needs installing.
+
+To prepare a release, push a tag such as `v0.1.0`. The **Installers** workflow
+builds every system's files, opens each packaged app to check it, and puts them
+in a **draft** release for you to publish.
+
+Without an Apple Developer certificate, macOS blocks the first launch of a
+downloaded copy: open it once, then choose **Open Anyway** in **System Settings →
+Privacy & Security**. Windows shows a similar warning, where you choose **More
+info → Run anyway**. To sign the Mac app, add the repository secrets
+`CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and
+`APPLE_TEAM_ID`.
+
 ## Overriding the opencode binary
 
 `apps/desktop` depends on `opencode-ai`, which installs the `opencode` binary
@@ -117,4 +138,4 @@ Contributions are welcome! Please open an issue or pull request.
 
 ## License
 
-TBD — license will be added before the first public release.
+[MIT](LICENSE)

@@ -18,6 +18,12 @@ describe("opencodeCandidates", () => {
     expect(list[1]).toBe(path.join("/m", "opencode-windows-x64", "bin", "opencode.exe"));
     expect(list.at(-1)).toBe("opencode");
   });
+
+  it("uses the copy that comes with the installed app", () => {
+    expect(
+      opencodeCandidates({ bundledDir: "/app", platform: "linux", arch: "x64", override: "" })
+    ).toEqual([path.join("/app", "opencode"), "opencode"]);
+  });
 });
 
 describe.skipIf(process.platform === "win32")("findOpencode", () => {
