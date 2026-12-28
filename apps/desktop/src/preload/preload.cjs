@@ -29,6 +29,23 @@ contextBridge.exposeInMainWorld("glass", {
     ipcRenderer.on("connections:changed", handler);
     return () => ipcRenderer.removeListener("connections:changed", handler);
   },
+  listAutomations: () => ipcRenderer.invoke("automations:list"),
+  saveAutomation: (payload) => ipcRenderer.invoke("automations:save", payload),
+  setAutomationEnabled: (payload) =>
+    ipcRenderer.invoke("automations:setEnabled", payload),
+  deleteAutomation: (id) => ipcRenderer.invoke("automations:delete", id),
+  runAutomation: (id) => ipcRenderer.invoke("automations:run", id),
+  stopAutomation: (id) => ipcRenderer.invoke("automations:stop", id),
+  onAutomationsChanged: (callback) => {
+    const handler = (_event, automations) => callback(automations);
+    ipcRenderer.on("automations:changed", handler);
+    return () => ipcRenderer.removeListener("automations:changed", handler);
+  },
+  onAutomationOpen: (callback) => {
+    const handler = (_event, target) => callback(target);
+    ipcRenderer.on("automation:open", handler);
+    return () => ipcRenderer.removeListener("automation:open", handler);
+  },
   listSkills: () => ipcRenderer.invoke("skills:list"),
   createSkill: (payload) => ipcRenderer.invoke("skills:create", payload),
   draftSkill: (payload) => ipcRenderer.invoke("skills:draft", payload),

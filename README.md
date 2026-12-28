@@ -22,6 +22,9 @@ single desktop app.
   Notion, Linear or any MCP server from **Plugins**. Listed services can read
   without asking; anything that sends, changes or deletes asks first. Sign-ins
   stay in the main process and never reach the model or the agent.
+- **Automations** — Run a prompt on a schedule, on your own computer, while Glass
+  is open. Each one has its own limits on what it may do unattended, plus a run
+  history and notifications.
 - **Session management** — Create, rename, delete, and search sessions via a
   command palette (Cmd+K).
 - **Keyboard-first** — Global shortcuts for new chat, focus prompt, stop
