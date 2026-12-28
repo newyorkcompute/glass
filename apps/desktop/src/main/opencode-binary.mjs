@@ -80,3 +80,10 @@ export async function findOpencode(candidates) {
 
   return failure ?? { installed: false, path: "opencode", version: null, error: "Not found" };
 }
+
+/** Tells the person why no opencode program could be used. */
+export function opencodeProblem(check) {
+  return path.isAbsolute(check.path)
+    ? `opencode is installed at ${check.path}, but it would not start: ${check.error.trim()}`
+    : "Could not find opencode on PATH. Install opencode first, then restart Glass.";
+}

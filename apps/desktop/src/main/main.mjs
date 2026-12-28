@@ -36,7 +36,12 @@ import {
   unwrap,
 } from "./opencode-data.mjs";
 import { createMemory } from "./memory/index.mjs";
-import { findModulesDir, findOpencode, opencodeCandidates } from "./opencode-binary.mjs";
+import {
+  findModulesDir,
+  findOpencode,
+  opencodeCandidates,
+  opencodeProblem,
+} from "./opencode-binary.mjs";
 import {
   normalizePermissionMode,
   permissionReplyForMode,
@@ -677,8 +682,7 @@ async function launchOpencode() {
 
   if (!check.installed) {
     return getRuntimeStatus({
-      error:
-        "Could not find opencode on PATH. Install opencode first, then restart Glass.",
+      error: opencodeProblem(check),
       check,
     });
   }

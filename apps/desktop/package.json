@@ -5,16 +5,16 @@
   "type": "module",
   "main": "src/main/main.mjs",
   "scripts": {
-    "dev": "npm run prepare:plugin && concurrently -k \"vite\" \"npm run dev:electron\"",
+    "dev": "npm run prepare:opencode && concurrently -k \"vite\" \"npm run dev:electron\"",
     "dev:electron": "nodemon --watch src/main --watch src/preload --ext mjs,cjs --signal SIGTERM --exec \"npm run start:dev\"",
     "start:dev": "wait-on http://127.0.0.1:5174 && cross-env ELECTRON_RENDERER_URL=http://127.0.0.1:5174 electron .",
-    "build": "npm run prepare:plugin && vite build",
+    "build": "npm run prepare:opencode && vite build",
     "start": "electron .",
     "check": "electron --version",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:app": "playwright test",
-    "prepare:plugin": "node scripts/prepare-plugin.mjs",
+    "prepare:opencode": "node scripts/sign-opencode.mjs && node scripts/prepare-plugin.mjs",
     "package": "npm run build && electron-builder --config electron-builder.mjs --publish never"
   },
   "dependencies": {

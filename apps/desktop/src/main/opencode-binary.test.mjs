@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { findOpencode, opencodeCandidates } from "./opencode-binary.mjs";
+import { findOpencode, opencodeCandidates, opencodeProblem } from "./opencode-binary.mjs";
 
 describe("opencodeCandidates", () => {
   it("prefers the override, then the bundled program, then PATH", () => {
@@ -23,6 +23,19 @@ describe("opencodeCandidates", () => {
     expect(
       opencodeCandidates({ bundledDir: "/app", platform: "linux", arch: "x64", override: "" })
     ).toEqual([path.join("/app", "opencode"), "opencode"]);
+  });
+});
+
+describe("opencodeProblem", () => {
+  it("tells a program that is missing from one that would not start", () => {
+    const file = path.resolve("bin/opencode");
+
+    expect(opencodeProblem({ path: "opencode", error: "spawn opencode ENOENT" })).toContain(
+      "Could not find opencode"
+    );
+    expect(opencodeProblem({ path: file, error: "Command failed\n" })).toBe(
+      `opencode is installed at ${file}, but it would not start: Command failed`
+    );
   });
 });
 
