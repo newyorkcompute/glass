@@ -9,6 +9,11 @@ import { workspaceKey } from "./store.mjs";
 
 export const MEMORY_SERVER_NAME = "glass-memory";
 
+// The names opencode checks permissions under.
+export const memoryPermissions = ["remember", "forget"].map(
+  (tool) => `${MEMORY_SERVER_NAME}_${tool}`
+);
+
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26"];
 const MAX_BODY_BYTES = 64 * 1024;
 const PERSONAL_KEY = "personal";
