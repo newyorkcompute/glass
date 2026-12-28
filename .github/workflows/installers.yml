@@ -69,6 +69,19 @@ jobs:
           done
       - name: Build the installers
         run: npm run package --workspace=desktop
+        env:
+          # electron-builder leaves pull request builds unsigned by default, to protect
+          # a certificate. Here that is only loaded for tags, so nothing is exposed.
+          CSC_FOR_PULL_REQUEST: "true"
+      # Newer versions of macOS than this one end a program whose signature is broken,
+      # so opening the app here would not notice.
+      - name: Check the Mac signatures
+        if: runner.os == 'macOS'
+        run: |
+          app="apps/desktop/dist/release/${{ matrix.app }}"
+          app="${app%/Contents/*}"
+          codesign --verify --strict --verbose=2 "$app/Contents/Resources/opencode/opencode"
+          codesign --verify --deep --strict --verbose=2 "$app"
       # Ubuntu blocks the user namespaces that Chromium's sandbox needs.
       - name: Allow the Chromium sandbox
         if: runner.os == 'Linux'
