@@ -51,10 +51,12 @@ import type {
   AutomationRunTarget,
   AutomationSchedule,
   ChatSettings,
+  Skill,
   WorkspaceContext,
 } from "@/types";
 
 const LOCAL_FOLDER = "local";
+const NO_SKILL = "none";
 
 function reportError(error: unknown) {
   toast.error(ipcErrorMessage(error));
@@ -361,6 +363,7 @@ function AutomationForm({
           schedule: automation.schedule,
           access: automation.access,
           workspacePath: automation.workspacePath,
+          skillPath: automation.skillPath,
           model: automation.model,
         }
       : {
@@ -369,10 +372,24 @@ function AutomationForm({
           schedule: { type: "weekly", days: [1, 2, 3, 4, 5], time: "09:00" },
           access: "read-only",
           workspacePath: workspaceContext.path || null,
+          skillPath: null,
           model: currentModel,
         }
   );
   const [saving, setSaving] = useState(false);
+  const [skills, setSkills] = useState<Skill[] | null>(null);
+
+  useEffect(() => {
+    void window.glass.listSkills().then(setSkills, reportError);
+  }, []);
+
+  // The list covers the open folder, whose own skills only work in that folder.
+  const availableSkills = (skills ?? []).filter(
+    (skill) =>
+      !skill.error &&
+      (skill.scope !== "workspace" || values.workspacePath === workspaceContext.path)
+  );
+  const skillIsListed = availableSkills.some((skill) => skill.path === values.skillPath);
 
   const update = (change: Partial<AutomationInput>) =>
     setValues((current) => ({ ...current, ...change }));
@@ -414,16 +431,42 @@ function AutomationForm({
         </DialogDescription>
       </DialogHeader>
 
-      <div className="grid gap-2">
-        <Label htmlFor="automation-name">Name</Label>
-        <Input
-          autoFocus
-          id="automation-name"
-          onChange={(event) => update({ name: event.target.value })}
-          placeholder="Morning project summary"
-          required
-          value={values.name}
-        />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-2">
+          <Label htmlFor="automation-name">Name</Label>
+          <Input
+            autoFocus
+            id="automation-name"
+            onChange={(event) => update({ name: event.target.value })}
+            placeholder="Morning project summary"
+            required
+            value={values.name}
+          />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="automation-skill">Skill (optional)</Label>
+          <Select
+            onValueChange={(value) => update({ skillPath: value === NO_SKILL ? null : value })}
+            value={values.skillPath ?? NO_SKILL}
+          >
+            <SelectTrigger className="w-full" id="automation-skill">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NO_SKILL}>No skill</SelectItem>
+              {availableSkills.map((skill) => (
+                <SelectItem key={skill.path} title={skill.description} value={skill.path}>
+                  {skill.name}
+                </SelectItem>
+              ))}
+              {values.skillPath && !skillIsListed && (
+                <SelectItem value={values.skillPath}>
+                  {skills ? "Not available in this folder" : "Loading skills"}
+                </SelectItem>
+              )}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       <div className="grid gap-2">
