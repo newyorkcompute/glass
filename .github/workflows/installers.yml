@@ -31,10 +31,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Both Macs use the same macOS version. "macos-latest" moves on its own.
         include:
           - { name: Linux, os: ubuntu-latest, app: linux-unpacked/glass }
           - { name: Windows, os: windows-latest, app: win-unpacked/Glass.exe }
-          - { name: Mac with Apple chip, os: macos-latest, app: mac-arm64/Glass.app/Contents/MacOS/Glass }
+          - { name: Mac with Apple chip, os: macos-15, app: mac-arm64/Glass.app/Contents/MacOS/Glass }
           - { name: Mac with Intel chip, os: macos-15-intel, app: mac/Glass.app/Contents/MacOS/Glass }
     defaults:
       run:
