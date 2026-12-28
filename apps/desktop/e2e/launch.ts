@@ -24,6 +24,8 @@ export async function launchGlass(extraEnv: Record<string, string> = {}) {
       ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []),
     ],
     cwd: executablePath ? home : appDir,
+    // Playwright shows pages in light mode by default, whatever theme Glass is set to.
+    colorScheme: null,
     env: {
       ...env,
       HOME: home,

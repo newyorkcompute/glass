@@ -20,6 +20,8 @@ export type RuntimeStatus = {
   };
 };
 
+export type Theme = "system" | "light" | "dark";
+
 export type WorkspaceContext = {
   hasWorkspace: boolean;
   name: string;
@@ -438,6 +440,8 @@ export type GlassBridge = {
   selectWorkspace: (workspacePath: string) => Promise<WorkspaceContext>;
   clearWorkspace: () => Promise<WorkspaceContext>;
   switchWorkspaceBranch: (branch: string) => Promise<WorkspaceContext>;
+  getTheme: () => Promise<Theme>;
+  setTheme: (theme: Theme) => Promise<void>;
   getRuntimeStatus: () => Promise<RuntimeStatus>;
   startOpencode: () => Promise<RuntimeStatus>;
   stopOpencode: () => Promise<RuntimeStatus>;

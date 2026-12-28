@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld("glass", {
   clearWorkspace: () => ipcRenderer.invoke("workspace:clear"),
   switchWorkspaceBranch: (branch) =>
     ipcRenderer.invoke("workspace:switchBranch", branch),
+  getTheme: () => ipcRenderer.invoke("theme:get"),
+  setTheme: (theme) => ipcRenderer.invoke("theme:set", theme),
   getRuntimeStatus: () => ipcRenderer.invoke("runtime:status"),
   startOpencode: () => ipcRenderer.invoke("opencode:start"),
   stopOpencode: () => ipcRenderer.invoke("opencode:stop"),

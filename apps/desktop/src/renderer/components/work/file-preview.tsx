@@ -20,7 +20,7 @@ const XlsxPreview = lazy(() =>
 
 function Notice({ children }: { children: ReactNode }) {
   return (
-    <p className="p-6 text-center text-sm text-zinc-500 dark:text-zinc-400">{children}</p>
+    <p className="p-6 text-center text-sm text-muted-foreground">{children}</p>
   );
 }
 
@@ -77,7 +77,7 @@ function PreviewBody({ preview }: { preview: FilePreviewData }) {
         <div className="flex h-full items-center justify-center p-4">
           <img
             alt={preview.name}
-            className="max-h-full max-w-full object-contain"
+            className="max-h-full max-w-full object-contain outline outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10"
             src={preview.url}
           />
         </div>
@@ -125,7 +125,7 @@ export function FilePreview({ path, version }: { path: string; version: unknown 
   if (preview?.path !== path) {
     return (
       <div className="flex h-full items-center justify-center">
-        <Loader2 className="size-4 animate-spin text-zinc-400" />
+        <Loader2 className="size-4 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -151,15 +151,15 @@ export function DiffView({ patch }: { patch: string }) {
         <div
           className={cn(
             "flex whitespace-pre-wrap break-words px-4",
-            line.type === "added" && "bg-emerald-500/12 text-emerald-800 dark:text-emerald-300",
-            line.type === "removed" && "bg-red-500/10 text-red-800 dark:text-red-300",
-            line.type === "gap" && "my-1 border-t border-dashed border-black/10 dark:border-white/10"
+            line.type === "added" && "bg-success/10 text-success",
+            line.type === "removed" && "bg-destructive/10 text-destructive",
+            line.type === "gap" && "my-1 border-t border-dashed border-border"
           )}
           key={index}
         >
           {line.type !== "gap" && (
             <>
-              <span className="w-4 shrink-0 select-none opacity-60">
+              <span className="w-4 shrink-0 select-none">
                 {line.type === "added" ? "+" : line.type === "removed" ? "−" : ""}
               </span>
               <span className="min-w-0">{line.text}</span>

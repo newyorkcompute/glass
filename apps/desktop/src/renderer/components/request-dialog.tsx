@@ -121,7 +121,7 @@ function PermissionRequest({
           <Label>{tool ? tool.service : "Permission"}</Label>
           <p
             className={cn(
-              "rounded-lg border bg-muted/30 p-2.5 text-sm",
+              "rounded-lg bg-muted p-2.5 text-sm",
               !tool && "font-mono"
             )}
           >
@@ -131,13 +131,13 @@ function PermissionRequest({
         {details && (
           <div className="space-y-1">
             <Label>Details</Label>
-            <div className="whitespace-pre-wrap break-words rounded-lg border bg-muted/30 p-2.5 font-mono text-xs">
+            <div className="whitespace-pre-wrap break-words rounded-lg bg-muted p-2.5 font-mono text-xs">
               {details}
             </div>
           </div>
         )}
       </div>
-      <DialogFooter className="gap-2 sm:gap-0">
+      <DialogFooter>
         <Button onClick={() => onReply("reject")} variant="outline">
           Deny
         </Button>
@@ -199,8 +199,8 @@ function QuestionRequest({
                 <button
                   aria-pressed={selected}
                   className={cn(
-                    "block w-full rounded-lg border p-2.5 text-left text-sm transition-colors hover:bg-muted/50",
-                    selected && "border-foreground bg-muted"
+                    "block w-full cursor-pointer rounded-lg border border-input px-3 py-2 text-left text-sm hover:bg-hover",
+                    selected && "border-foreground bg-selected"
                   )}
                   key={option.label}
                   onClick={() => {
@@ -241,7 +241,7 @@ function QuestionRequest({
           </fieldset>
         );
       })}
-      <DialogFooter className="gap-2 sm:gap-0">
+      <DialogFooter>
         <Button onClick={() => onAnswer(null)} type="button" variant="outline">
           Skip
         </Button>

@@ -116,8 +116,8 @@ function StatusLabel({ connection }: { connection: Connection }) {
     <span
       className={cn(
         "flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground",
-        connection.status === "failed" && "text-red-700 dark:text-red-400",
-        connection.status === "needs-sign-in" && "text-amber-700 dark:text-amber-400"
+        connection.status === "failed" && "text-destructive",
+        connection.status === "needs-sign-in" && "text-warning"
       )}
     >
       {busy ? (
@@ -126,7 +126,7 @@ function StatusLabel({ connection }: { connection: Connection }) {
         <span
           className={cn(
             "size-1.5 rounded-full bg-current",
-            connection.status === "connected" && "bg-emerald-500"
+            connection.status === "connected" && "bg-success"
           )}
         />
       )}
@@ -157,7 +157,7 @@ function ConnectionList({
           return (
             <li key={connection.id}>
               <button
-                className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-2 py-2.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-hover"
                 onClick={() => onViewChange(connection.id)}
                 type="button"
               >
@@ -587,7 +587,7 @@ function CustomConnectionForm({
 function FormError({ message }: { message: string }) {
   if (!message) return null;
   return (
-    <p className="text-sm text-red-700 dark:text-red-400" role="alert">
+    <p className="text-sm text-destructive" role="alert">
       {message}
     </p>
   );

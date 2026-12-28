@@ -90,15 +90,15 @@ export function SkillMenu({ menu }: { menu: ReturnType<typeof useSkillMenu> }) {
   return (
     <div
       aria-label="Skills"
-      className="max-h-60 w-full overflow-y-auto border-b border-black/6 p-2 dark:border-white/6"
+      className="max-h-60 w-full overflow-y-auto overscroll-contain border-b p-1.5"
       role="listbox"
     >
       {menu.items.map((skill, index) => (
         <button
           aria-selected={index === menu.activeIndex}
           className={cn(
-            "flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm hover:bg-black/4 dark:hover:bg-white/5",
-            index === menu.activeIndex && "bg-black/5 dark:bg-white/7"
+            "flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-hover",
+            index === menu.activeIndex && "bg-selected"
           )}
           key={skill.path}
           // Keeps the cursor in the message box.
@@ -108,9 +108,9 @@ export function SkillMenu({ menu }: { menu: ReturnType<typeof useSkillMenu> }) {
           role="option"
           type="button"
         >
-          <BookOpen className="size-4 shrink-0 text-zinc-500 dark:text-zinc-400" />
+          <BookOpen className="size-4 shrink-0 text-muted-foreground" />
           <span className="shrink-0 font-medium">/{skill.name}</span>
-          <span className="min-w-0 truncate text-zinc-500 dark:text-zinc-400">
+          <span className="min-w-0 truncate text-muted-foreground">
             {skill.description}
           </span>
         </button>
