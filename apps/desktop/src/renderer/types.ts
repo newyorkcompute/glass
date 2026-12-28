@@ -245,6 +245,9 @@ export type OpencodeEvent =
         id: string;
         permission: string;
         patterns: string[];
+        tool?: { callID: string };
+        /** What a tool would be called with, as text. */
+        toolInput?: string;
       };
     }
   | {
@@ -281,7 +284,63 @@ export type MemoryChange = {
   workspacePath: string | null;
 };
 
+export type ConnectionTool = {
+  name: string;
+  title: string;
+  exposedName: string;
+  readOnly: boolean;
+};
+
+export type Connection = {
+  id: string;
+  name: string;
+  description: string;
+  category: "email" | "calendar" | "files" | "messaging" | "other" | "custom";
+  custom: boolean;
+  added: boolean;
+  enabled: boolean;
+  status:
+    | "off"
+    | "connecting"
+    | "signing-in"
+    | "needs-sign-in"
+    | "connected"
+    | "failed";
+  error: string | null;
+  canSignIn: boolean;
+  tools: ConnectionTool[];
+  app: {
+    id: string;
+    name: string;
+    needsSecret: boolean;
+    ready: boolean;
+    steps: Array<{ text: string; label: string }>;
+  } | null;
+};
+
+export type ConnectionActions = {
+  list: undefined;
+  addFromCatalog: { id: string };
+  addCustom:
+    | { type: "url"; name: string; url: string; token: string }
+    | { type: "command"; name: string; command: string; environment: string };
+  saveApp: { appId: string; clientId: string; clientSecret: string };
+  openSetupLink: { appId: string; step: number };
+  signIn: { id: string };
+  cancelSignIn: { id: string };
+  test: { id: string };
+  setEnabled: { id: string; enabled: boolean };
+  remove: { id: string };
+};
+
 export type GlassBridge = {
+  runConnectionAction: <Action extends keyof ConnectionActions>(
+    action: Action,
+    payload?: ConnectionActions[Action]
+  ) => Promise<Connection[]>;
+  onConnectionsChanged: (
+    callback: (connections: Connection[]) => void
+  ) => () => void;
   getWorkspaceContext: () => Promise<WorkspaceContext>;
   chooseWorkspace: () => Promise<WorkspaceContext>;
   selectWorkspace: (workspacePath: string) => Promise<WorkspaceContext>;

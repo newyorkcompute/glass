@@ -19,7 +19,9 @@ import path from "node:path";
 import { runAutomationSession } from "./automations/run-session.mjs";
 import { createAutomationScheduler } from "./automations/scheduler.mjs";
 import { createAutomationStore } from "./automations/store.mjs";
+import { createConnections } from "./connections/index.mjs";
 import {
+  createToolInputTracker,
   formatError,
   messageSummary,
   normalizeEventPayload,
@@ -56,6 +58,8 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const workspaceRoot = path.resolve(__dirname, "../../../..");
+
+const addToolInput = createToolInputTracker();
 
 let mainWindow;
 let opencodeProcess;
@@ -158,10 +162,33 @@ async function readRuntimeConfig() {
       custom: await readCustomProvider(),
       gatewayUrl: await startGateway(),
       gatewayToken: gateway.token,
+      mcp: await connections.start(),
     }),
     ...(await builtinSkillsConfig()),
   });
 }
+
+// ---------------------------------------------------------------------------
+// Connections — email, calendar, Slack and other tools
+// ---------------------------------------------------------------------------
+
+function openInBrowser(target) {
+  const url = new URL(target);
+  const local =
+    url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
+  if (url.protocol !== "https:" && !local) {
+    throw new Error("Glass only opens secure web addresses.");
+  }
+  return shell.openExternal(url.toString());
+}
+
+const connections = createConnections({
+  load: async () => (await readSecrets()).connections,
+  save: (value) => writeSecrets({ connections: value }),
+  openUrl: openInBrowser,
+  log: (message) => appendLog("connections", message),
+  onChange: (list) => mainWindow?.webContents.send("connections:changed", list),
+});
 
 function getOpencodeUrl() {
   return opencodePort ? `http://127.0.0.1:${opencodePort}` : null;
@@ -542,9 +569,10 @@ async function ensureEventSubscription() {
           break;
         }
 
-        const normalized = normalizeEventPayload(event.payload);
+        const payload = normalizeEventPayload(event.payload);
 
-        if (normalized && !isDraftSession(normalized.sessionID)) {
+        if (payload && !isDraftSession(payload.sessionID)) {
+          const normalized = addToolInput(payload);
           trackEvent(client, normalized, event.directory);
 
           // Automation runs refuse these themselves, so the window never asks.
@@ -922,7 +950,6 @@ async function sendPrompt(_event, payload = {}) {
   const text = String(payload.text ?? "").trim();
   const attachments = safePromptAttachments(payload.attachments);
   const permissionMode = normalizePermissionMode(payload.permissionMode);
-  const permission = permissionRulesForMode(permissionMode);
 
   if (!text && attachments.length === 0) {
     throw new Error("Prompt cannot be empty.");
@@ -933,6 +960,11 @@ async function sendPrompt(_event, payload = {}) {
     : null;
   const model = await configureModel(payload.settings);
   const client = await getReadyClient();
+  await connections.settled();
+  const permission = permissionRulesForMode(
+    permissionMode,
+    connections.readOnlyPermissions()
+  );
   await reloadSkillsIfChanged(client, getWorkspaceDirectory());
   const sessionID =
     payload.sessionID ??
@@ -1170,6 +1202,9 @@ ipcMain.handle("question:reply", replyQuestion);
 ipcMain.handle("secrets:get", getSecrets);
 ipcMain.handle("secrets:set", setSecrets);
 ipcMain.handle("chat:send", sendPrompt);
+ipcMain.handle("connections:run", (_event, action, payload) =>
+  connections.run(action, payload)
+);
 ipcMain.handle("skills:draft", draftSkill);
 registerSkillHandlers({
   getWindow: () => mainWindow,
@@ -1232,6 +1267,7 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", () => {
+  void connections.stop();
   automations.stop();
   stopEventSubscription();
   void memory.close();

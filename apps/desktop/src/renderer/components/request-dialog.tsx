@@ -12,10 +12,12 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { buildAnswers, type AgentRequest, type QuestionDraft } from "@/lib/agent-requests";
+import { describeConnectedTool } from "@/lib/connections";
 import { cn } from "@/lib/utils";
-import type { PermissionReply } from "@/types";
+import type { Connection, PermissionReply } from "@/types";
 
 type RequestDialogProps = {
+  connections: Connection[];
   request: AgentRequest | undefined;
   chatTitle?: string;
   onPermission: (requestID: string, reply: PermissionReply) => void;
@@ -24,6 +26,7 @@ type RequestDialogProps = {
 
 /** Shows the oldest thing the agent is waiting on: an approval or a question. */
 export function RequestDialog({
+  connections,
   request,
   chatTitle,
   onPermission,
@@ -47,6 +50,7 @@ export function RequestDialog({
         {request?.kind === "permission" && (
           <PermissionRequest
             chatTitle={chatTitle}
+            connections={connections}
             key={request.id}
             onReply={(reply) => onPermission(request.id, reply)}
             request={request}
@@ -66,14 +70,20 @@ export function RequestDialog({
 }
 
 function PermissionRequest({
+  connections,
   request,
   chatTitle,
   onReply,
 }: {
+  connections: Connection[];
   request: Extract<AgentRequest, { kind: "permission" }>;
   chatTitle?: string;
   onReply: (reply: PermissionReply) => void;
 }) {
+  const tool = describeConnectedTool(request.permission, connections);
+  // A connected tool's pattern is always "*", so show what it would send instead.
+  const details = tool ? request.toolInput : request.patterns.join("\n");
+
   return (
     <>
       <DialogHeader>
@@ -86,16 +96,21 @@ function PermissionRequest({
       </DialogHeader>
       <div className="space-y-3 py-2">
         <div className="space-y-1">
-          <Label>Permission</Label>
-          <p className="rounded-lg border bg-muted/30 p-2.5 font-mono text-sm">
-            {request.permission}
+          <Label>{tool ? tool.service : "Permission"}</Label>
+          <p
+            className={cn(
+              "rounded-lg border bg-muted/30 p-2.5 text-sm",
+              !tool && "font-mono"
+            )}
+          >
+            {tool ? tool.title : request.permission}
           </p>
         </div>
-        {request.patterns.length > 0 && (
+        {details && (
           <div className="space-y-1">
             <Label>Details</Label>
             <div className="whitespace-pre-wrap break-words rounded-lg border bg-muted/30 p-2.5 font-mono text-xs">
-              {request.patterns.join("\n")}
+              {details}
             </div>
           </div>
         )}

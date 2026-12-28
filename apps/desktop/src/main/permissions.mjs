@@ -49,12 +49,27 @@ export function normalizePermissionMode(mode) {
   return "default";
 }
 
-export function permissionRulesForMode(mode) {
-  const normalizedMode = normalizePermissionMode(mode);
-
-  if (normalizedMode === "full-access") {
-    return knownPermissions.map((permission) => permissionRule(permission, "allow"));
+/**
+ * The last matching rule wins, so the first one covers every tool that no later
+ * rule names. opencode allows those by default, which would let a connected tool
+ * send an email without asking.
+ *
+ * `readOnlyTools` are connected tools that only read.
+ */
+export function permissionRulesForMode(mode, readOnlyTools = []) {
+  if (normalizePermissionMode(mode) === "full-access") {
+    return ["*", ...knownPermissions].map((permission) => permissionRule(permission, "allow"));
   }
+
+  return [
+    permissionRule("*", "ask"),
+    ...builtInRulesForMode(mode),
+    ...readOnlyTools.map((permission) => permissionRule(permission, "allow")),
+  ];
+}
+
+function builtInRulesForMode(mode) {
+  const normalizedMode = normalizePermissionMode(mode);
 
   if (normalizedMode === "auto-review") {
     return knownPermissions.map((permission) =>

@@ -5,7 +5,8 @@ Glass includes code adapted from the projects below.
 ## OpenWork
 
 <https://github.com/different-ai/openwork>. Only code outside its `ee/` folder
-is used. Used in `apps/desktop/src/main/skills.mjs`.
+is used. Used in `apps/desktop/src/main/skills.mjs` and
+`apps/desktop/src/main/connections/catalog.mjs`.
 
 MIT License
 
