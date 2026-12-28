@@ -216,6 +216,23 @@ export type OpencodeEvent =
       requestID: string;
     };
 
+export type MemoryEntry = {
+  text: string;
+  savedAt: string | null;
+};
+
+export type MemoryOverview = {
+  enabled: boolean;
+  personal: MemoryEntry[];
+  project: MemoryEntry[] | null;
+};
+
+export type MemoryChange = {
+  action: "saved" | "updated" | "forgotten";
+  text: string;
+  workspacePath: string | null;
+};
+
 export type GlassBridge = {
   getWorkspaceContext: () => Promise<WorkspaceContext>;
   chooseWorkspace: () => Promise<WorkspaceContext>;
@@ -269,6 +286,19 @@ export type GlassBridge = {
   deleteSkill: (skillPath: string) => Promise<void>;
   importSkill: (kind: "folder" | "file") => Promise<Skill | null>;
   showSkill: (skillPath: string) => Promise<void>;
+  getMemory: (workspacePath: string | null) => Promise<MemoryOverview>;
+  saveMemory: (payload: {
+    text: string;
+    replaces?: string;
+    workspacePath: string | null;
+  }) => Promise<void>;
+  removeMemory: (payload: {
+    text: string;
+    workspacePath: string | null;
+  }) => Promise<void>;
+  setMemoryEnabled: (enabled: boolean) => Promise<void>;
+  openMemoryFolder: () => Promise<void>;
+  onMemoryChanged: (callback: (change: MemoryChange) => void) => () => void;
   onOpencodeLog: (callback: (log: RuntimeLog) => void) => () => void;
   onOpencodeStatus: (callback: (status: RuntimeStatus) => void) => () => void;
   onOpencodeEvent: (callback: (event: OpencodeEvent) => void) => () => void;

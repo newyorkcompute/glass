@@ -29,6 +29,9 @@ single desktop app.
   edit and import skills, turn a finished chat into one, or start from the five
   that come with Glass. They are plain `SKILL.md` files, shared with opencode
   and compatible tools.
+- **Memory you control** — Glass remembers lasting facts about you and each
+  project between chats. They are plain Markdown files on your computer that you
+  can view, edit, delete or switch off from the Memory window.
 - **Plan mode** — Toggle between a build agent and a planning agent.
 - **Streaming UI** — Token-by-token rendering with markdown, reasoning blocks,
   tool call inspection, auto-scroll, and a stop button.

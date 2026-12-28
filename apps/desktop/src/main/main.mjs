@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { access, readFile, writeFile } from "node:fs/promises";
-import { app, BrowserWindow, dialog, ipcMain, net as electronNet, safeStorage } from "electron";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { app, BrowserWindow, dialog, ipcMain, net as electronNet, safeStorage, shell } from "electron";
 import { createOpencodeClient } from "@opencode-ai/sdk/v2/client";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
@@ -18,6 +18,7 @@ import {
   titleFromPrompt,
   unwrap,
 } from "./opencode-data.mjs";
+import { createMemory } from "./memory/index.mjs";
 import { findModulesDir, findOpencode, opencodeCandidates } from "./opencode-binary.mjs";
 import {
   normalizePermissionMode,
@@ -58,6 +59,11 @@ let opencodeEventLoop;
 let activeWorkspacePath = workspaceRoot;
 let recentWorkspacePaths = [workspaceRoot];
 const sessionPermissionModes = new Map();
+const memory = createMemory({
+  directory: path.join(app.getPath("userData"), "memory"),
+  log: (message) => appendLog("glass", message),
+  onChange: (change) => mainWindow?.webContents.send("memory:changed", change),
+});
 // Which folder each waiting request came from. opencode needs it with the answer.
 const requestDirectories = new Map();
 // Text of replies still being written, by session and part.
@@ -918,12 +924,18 @@ async function sendPrompt(_event, payload = {}) {
     );
   }
 
+  const system = await memory.prepare(client, {
+    directory: getWorkspaceDirectory(),
+    workspacePath: activeWorkspacePath,
+  });
+
   const promptResult = await client.session.promptAsync({
       sessionID,
       directory: getWorkspaceDirectory(),
       agent: payload.planMode ? "plan" : "build",
       model,
       parts: [...promptParts(text, attachments), ...(skillPart ? [skillPart] : [])],
+      system,
     });
 
   if (promptResult.error) {
@@ -1027,6 +1039,19 @@ registerSkillHandlers({
   getWindow: () => mainWindow,
   getWorkspace: () => activeWorkspacePath,
 });
+ipcMain.handle("memory:get", (_event, workspacePath) => memory.overview(workspacePath));
+ipcMain.handle("memory:save", async (_event, { text, replaces, workspacePath }) => {
+  await memory.save(text, { replaces, workspacePath });
+});
+ipcMain.handle("memory:remove", async (_event, { text, workspacePath }) => {
+  await memory.remove(text, { workspacePath });
+});
+ipcMain.handle("memory:setEnabled", (_event, enabled) => memory.setEnabled(enabled));
+ipcMain.handle("memory:openFolder", async () => {
+  await mkdir(memory.directory, { recursive: true });
+  const error = await shell.openPath(memory.directory);
+  if (error) throw new Error(error);
+});
 
 app.whenReady().then(() => {
   createWindow();
@@ -1056,6 +1081,7 @@ app.on("window-all-closed", () => {
 
 app.on("before-quit", () => {
   stopEventSubscription();
+  void memory.close();
   if (opencodeProcess && !opencodeProcess.killed) {
     opencodeProcess.kill("SIGTERM");
   }

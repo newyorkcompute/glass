@@ -29,6 +29,16 @@ contextBridge.exposeInMainWorld("glass", {
   deleteSkill: (skillPath) => ipcRenderer.invoke("skills:delete", skillPath),
   importSkill: (kind) => ipcRenderer.invoke("skills:import", kind),
   showSkill: (skillPath) => ipcRenderer.invoke("skills:show", skillPath),
+  getMemory: (workspacePath) => ipcRenderer.invoke("memory:get", workspacePath),
+  saveMemory: (payload) => ipcRenderer.invoke("memory:save", payload),
+  removeMemory: (payload) => ipcRenderer.invoke("memory:remove", payload),
+  setMemoryEnabled: (enabled) => ipcRenderer.invoke("memory:setEnabled", enabled),
+  openMemoryFolder: () => ipcRenderer.invoke("memory:openFolder"),
+  onMemoryChanged: (callback) => {
+    const handler = (_event, change) => callback(change);
+    ipcRenderer.on("memory:changed", handler);
+    return () => ipcRenderer.removeListener("memory:changed", handler);
+  },
   onOpencodeLog: (callback) => {
     const handler = (_event, log) => callback(log);
     ipcRenderer.on("opencode:log", handler);
