@@ -12,11 +12,14 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { buildAnswers, type AgentRequest, type QuestionDraft } from "@/lib/agent-requests";
+import { describeBrowserTool } from "@/lib/browser-tools";
 import { describeConnectedTool } from "@/lib/connections";
 import { cn } from "@/lib/utils";
 import type { Connection, PermissionReply } from "@/types";
 
 type RequestDialogProps = {
+  /** The address of the page in Glass's browser. */
+  browserUrl: string;
   connections: Connection[];
   request: AgentRequest | undefined;
   chatTitle?: string;
@@ -26,6 +29,7 @@ type RequestDialogProps = {
 
 /** Shows the oldest thing the agent is waiting on: an approval or a question. */
 export function RequestDialog({
+  browserUrl,
   connections,
   request,
   chatTitle,
@@ -49,6 +53,7 @@ export function RequestDialog({
       >
         {request?.kind === "permission" && (
           <PermissionRequest
+            browserUrl={browserUrl}
             chatTitle={chatTitle}
             connections={connections}
             key={request.id}
@@ -70,19 +75,26 @@ export function RequestDialog({
 }
 
 function PermissionRequest({
+  browserUrl,
   connections,
   request,
   chatTitle,
   onReply,
 }: {
+  browserUrl: string;
   connections: Connection[];
   request: Extract<AgentRequest, { kind: "permission" }>;
   chatTitle?: string;
   onReply: (reply: PermissionReply) => void;
 }) {
-  const tool = describeConnectedTool(request.permission, connections);
+  const browserTool = describeBrowserTool(request.permission, request.toolInput, browserUrl);
+  const tool = browserTool ?? describeConnectedTool(request.permission, connections);
   // A connected tool's pattern is always "*", so show what it would send instead.
-  const details = tool ? request.toolInput : request.patterns.join("\n");
+  const details = browserTool
+    ? browserTool.details
+    : tool
+      ? request.toolInput
+      : request.patterns.join("\n");
 
   return (
     <>

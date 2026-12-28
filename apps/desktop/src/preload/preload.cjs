@@ -77,6 +77,28 @@ contextBridge.exposeInMainWorld("glass", {
     ipcRenderer.on("spending:limitReached", handler);
     return () => ipcRenderer.removeListener("spending:limitReached", handler);
   },
+  getBrowser: () => ipcRenderer.invoke("browser:get"),
+  setBrowserBounds: (bounds) => ipcRenderer.invoke("browser:setBounds", bounds),
+  browserNavigate: (input) => ipcRenderer.invoke("browser:navigate", input),
+  browserBack: () => ipcRenderer.invoke("browser:back"),
+  browserForward: () => ipcRenderer.invoke("browser:forward"),
+  browserReload: () => ipcRenderer.invoke("browser:reload"),
+  clearBrowserData: () => ipcRenderer.invoke("browser:clearData"),
+  onBrowserState: (callback) => {
+    const handler = (_event, state) => callback(state);
+    ipcRenderer.on("browser:state", handler);
+    return () => ipcRenderer.removeListener("browser:state", handler);
+  },
+  onBrowserShow: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on("browser:show", handler);
+    return () => ipcRenderer.removeListener("browser:show", handler);
+  },
+  onBrowserNotice: (callback) => {
+    const handler = (_event, message) => callback(message);
+    ipcRenderer.on("browser:notice", handler);
+    return () => ipcRenderer.removeListener("browser:notice", handler);
+  },
   getWork: (sessionID) => ipcRenderer.invoke("work:get", sessionID),
   previewFile: (filePath) => ipcRenderer.invoke("work:preview", filePath),
   openFile: (filePath) => ipcRenderer.invoke("work:open", filePath),

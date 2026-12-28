@@ -1,4 +1,10 @@
+import { browserPermission } from "./browser/server.mjs";
 import { memoryPermissions } from "./memory/server.mjs";
+
+const readBrowserPage = browserPermission("read");
+// Like webfetch, these only load pages. Clicking and typing can buy or send
+// something, so they always ask.
+const openBrowserPages = [browserPermission("open"), browserPermission("back")];
 
 export const knownPermissions = [
   "read",
@@ -16,10 +22,14 @@ export const knownPermissions = [
   "websearch",
   "doom_loop",
   "skill",
+  readBrowserPage,
+  ...openBrowserPages,
+  browserPermission("click"),
+  browserPermission("fill"),
   ...memoryPermissions,
 ];
 
-export const readOnlyPermissions = ["read", "list", "glob", "grep", "lsp", "skill"];
+export const readOnlyPermissions = ["read", "list", "glob", "grep", "lsp", "skill", readBrowserPage];
 
 // The agent asking a question is itself the request for the person's input.
 // Memory changes are shown in a notification instead, where they can be undone.
@@ -31,6 +41,7 @@ export const autoReviewAllowedPermissions = [
   "todowrite",
   "webfetch",
   "websearch",
+  ...openBrowserPages,
 ];
 
 function permissionRule(permission, action) {

@@ -11,6 +11,7 @@ import {
   Cloud,
   Folder,
   GitBranch,
+  Globe,
   Hand,
   KeyRound,
   ListChecks,
@@ -141,6 +142,9 @@ import {
 } from "@/components/connections-dialog";
 import { useConnections } from "@/lib/use-connections";
 import { ipcErrorMessage } from "@/lib/ipc-error";
+import { browserToolTitle } from "@/lib/browser-tools";
+import { BrowserPanel } from "@/components/browser/browser-panel";
+import { useBrowser } from "@/components/browser/use-browser";
 import { SpendingButton } from "@/components/spending/spending-button";
 import { TurnFiles, UndoneNotice } from "@/components/work/turn-files";
 import { useSessionWork } from "@/components/work/use-session-work";
@@ -1208,14 +1212,18 @@ export function App() {
   };
 
   const { work, refresh: refreshWork } = useSessionWork(opencodeSessionId);
-  const [workOpen, setWorkOpen] = useState(false);
+  // Files and the browser share the space beside the chat.
+  const [sidePanel, setSidePanel] = useState<"files" | "browser" | null>(null);
+  const workOpen = sidePanel === "files";
+  const showBrowser = useCallback(() => setSidePanel("browser"), []);
+  const browser = useBrowser(showBrowser);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   // The message undo last put back in the prompt box, so restoring can clear it.
   const undoneText = useRef("");
 
   const showFile = (filePath: string | null) => {
     setSelectedFile(filePath);
-    setWorkOpen(true);
+    setSidePanel("files");
   };
 
   const reloadChat = async () => {
@@ -1782,12 +1790,23 @@ export function App() {
                 )}
                 <RuntimeBadge status={runtimeStatus} />
                 <SpendingButton sessionID={opencodeSessionId} />
+                <Button
+                  aria-label="Browser"
+                  aria-pressed={sidePanel === "browser"}
+                  className="text-zinc-600 dark:text-zinc-300"
+                  onClick={() => setSidePanel(sidePanel === "browser" ? null : "browser")}
+                  size="icon-sm"
+                  title="Browser"
+                  variant="ghost"
+                >
+                  <Globe className="size-4" />
+                </Button>
                 {opencodeSessionId && (
                   <Button
                     aria-label="Files"
                     aria-pressed={workOpen}
                     className="text-zinc-600 dark:text-zinc-300"
-                    onClick={() => setWorkOpen((open) => !open)}
+                    onClick={() => setSidePanel(workOpen ? null : "files")}
                     size="sm"
                     title="Files from this chat"
                     variant="ghost"
@@ -1906,9 +1925,12 @@ export function App() {
               </div>
             )}
           </main>
+          {sidePanel === "browser" && (
+            <BrowserPanel onClose={() => setSidePanel(null)} state={browser} />
+          )}
           {workOpen && opencodeSessionId && (
             <WorkPanel
-              onClose={() => setWorkOpen(false)}
+              onClose={() => setSidePanel(null)}
               onEnableUndo={() => void enableUndo()}
               onSelect={setSelectedFile}
               selectedPath={selectedFile}
@@ -1941,6 +1963,7 @@ export function App() {
         setSkillsOpen={setSkillsOpen}
       />
       <RequestDialog
+        browserUrl={browser.url}
         chatTitle={
           sessions.find((session) => session.id === agentRequests[0]?.sessionID)?.title
         }
@@ -1982,7 +2005,8 @@ export function App() {
         workspace={workspaceContext}
       />
       <Toaster
-        position="bottom-right"
+        // The browser page is drawn over the window, so it would hide messages on its side.
+        position={sidePanel === "browser" ? "bottom-left" : "bottom-right"}
         theme={theme}
         toastOptions={{
           className: "rounded-xl text-sm",
@@ -2889,7 +2913,7 @@ function AssistantMessageParts({ message }: { message: ChatMessage }) {
           defaultOpen={tool.state === "running" || tool.state === "error"}
           key={tool.id}
         >
-          <ToolHeader label={tool.title ?? tool.name} state={tool.state} />
+          <ToolHeader label={tool.title || browserToolTitle(tool.name) || tool.name} state={tool.state} />
           <ToolContent>
             <ToolInput input={tool.input} />
             <ToolOutput
@@ -2917,7 +2941,7 @@ function IntegrationCards({
   onOpen: (connectionId: string) => void;
 }) {
   return (
-    <div className="mt-9 grid grid-cols-4 gap-3">
+    <div className="mt-9 grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-3">
       {integrations.map((item) => {
         const connection = connections.find(({ id }) => id === item.connectionId);
         const connected = connection?.status === "connected";

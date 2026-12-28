@@ -40,6 +40,15 @@ describe("permissionRulesForMode", () => {
     expect(allowed("auto-review")).not.toContain("external_directory");
   });
 
+  it("asks before clicking or typing on a web page", () => {
+    for (const mode of ["default", "auto-review"]) {
+      expect(allowed(mode)).toContain("glass-browser_read");
+      expect(allowed(mode)).not.toContain("glass-browser_click");
+      expect(allowed(mode)).not.toContain("glass-browser_fill");
+    }
+    expect(allowed("default")).not.toContain("glass-browser_open");
+  });
+
   it("allows everything with full access", () => {
     expect(allowed("full-access")).toEqual(["*", ...knownPermissions]);
   });
