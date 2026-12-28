@@ -1,6 +1,7 @@
 import type {
   SidebarSession,
   StoredChatMessage,
+  TextPart,
   ToolCallSummary,
   WorkspaceContext,
 } from "@/types";
@@ -207,4 +208,50 @@ export function upsertTool(tools: ToolCallSummary[] | undefined, nextTool: ToolC
   return currentTools.map((tool, index) =>
     index === existingIndex ? { ...tool, ...nextTool } : tool
   );
+}
+
+function withTextPart(message: ChatMessage, partID: string, part: TextPart): Partial<ChatMessage> {
+  const textParts = { ...message.textParts, [partID]: part };
+  const join = (type: TextPart["type"], separator: string) =>
+    Object.values(textParts)
+      .filter((entry) => entry.type === type && entry.text)
+      .map((entry) => entry.text)
+      .join(separator);
+
+  return part.type === "text"
+    ? { textParts, content: join("text", "\n") }
+    : { textParts, reasoning: join("reasoning", "\n\n") || undefined };
+}
+
+/** Applies the full text of one part. */
+export function setTextPart(partID: string, part: TextPart) {
+  return (message: ChatMessage) => withTextPart(message, partID, part);
+}
+
+/** Adds newly streamed text to a part that has already been announced. */
+export function appendTextDelta(
+  messages: ChatMessage[],
+  { messageID, partID, delta }: { messageID: string; partID: string; delta: string }
+): ChatMessage[] {
+  return messages.map((message) => {
+    const part = message.id === messageID ? message.textParts?.[partID] : undefined;
+
+    return part
+      ? { ...message, ...withTextPart(message, partID, { ...part, text: part.text + delta }) }
+      : message;
+  });
+}
+
+/** Prepares saved messages for display. A chat that is still running keeps its last reply open. */
+export function openMessages(messages: StoredChatMessage[], running: boolean): ChatMessage[] {
+  const opened: ChatMessage[] = messages.map((message) => ({ ...message, pending: false }));
+
+  if (!running) {
+    return opened;
+  }
+
+  const last = opened.at(-1);
+  return last?.role === "assistant"
+    ? [...opened.slice(0, -1), { ...last, pending: true }]
+    : [...opened, { id: "pending", role: "assistant", content: "", pending: true }];
 }

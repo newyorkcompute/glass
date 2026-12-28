@@ -51,6 +51,19 @@ export function normalizeEventPayload(payload) {
           requestID: payload.data.requestID,
           reply: payload.data.reply,
         };
+      case "question.asked.1":
+        return {
+          type: "question.asked",
+          sessionID: payload.data.sessionID,
+          request: payload.data,
+        };
+      case "question.replied.1":
+      case "question.rejected.1":
+        return {
+          type: payload.name.replace(".1", ""),
+          sessionID: payload.data.sessionID,
+          requestID: payload.data.requestID,
+        };
       default:
         return null;
     }
@@ -109,6 +122,19 @@ export function normalizeEventPayload(payload) {
         sessionID: payload.properties.sessionID,
         requestID: payload.properties.requestID,
         reply: payload.properties.reply,
+      };
+    case "question.asked":
+      return {
+        type: "question.asked",
+        sessionID: payload.properties.sessionID,
+        request: payload.properties,
+      };
+    case "question.replied":
+    case "question.rejected":
+      return {
+        type: payload.type,
+        sessionID: payload.properties.sessionID,
+        requestID: payload.properties.requestID,
       };
     default:
       return null;
@@ -320,5 +346,25 @@ export function messageSummary(message) {
     attachments,
     reasoning: reasoning || undefined,
     tools,
+  };
+}
+
+/**
+ * Summarizes a reply that is still being written. opencode saves a part's text only
+ * when the part is finished, so `liveText` holds what has streamed in so far.
+ */
+export function runningMessageSummary(message, liveText = new Map()) {
+  const parts = message.parts.map((part) =>
+    liveText.has(part.id) && !part.text ? { ...part, text: liveText.get(part.id) } : part
+  );
+  const summary = messageSummary({ ...message, parts });
+
+  return {
+    ...(summary ?? { id: message.info.id, role: message.info.role, content: "" }),
+    textParts: Object.fromEntries(
+      parts
+        .filter((part) => (part.type === "text" || part.type === "reasoning") && !part.ignored)
+        .map((part) => [part.id, { type: part.type, text: part.text ?? "" }])
+    ),
   };
 }
