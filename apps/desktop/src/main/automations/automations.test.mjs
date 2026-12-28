@@ -85,7 +85,7 @@ test("invalid schedules are refused", () => {
   }
 });
 
-test("unattended runs never ask, and only full access allows everything", () => {
+test("unattended runs never ask, and only full access allows other tools", () => {
   // opencode uses the last matching rule.
   const decide = (access, permission) =>
     permissionRulesForAccess(access).findLast(
@@ -96,6 +96,7 @@ test("unattended runs never ask, and only full access allows everything", () => 
     assert.ok(permissionRulesForAccess(access).every((rule) => rule.action !== "ask"));
     assert.equal(decide(access, "read"), "allow");
     assert.equal(decide(access, "question"), "deny");
+    assert.equal(decide(access, "glass-memory_remember"), "deny");
   }
 
   assert.equal(decide("read-only", "edit"), "deny");

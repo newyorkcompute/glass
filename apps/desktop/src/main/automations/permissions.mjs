@@ -1,3 +1,5 @@
+import { memoryPermissions } from "../memory/server.mjs";
+
 // Nobody is there to answer a prompt during a scheduled run, so every rule is
 // "allow" or "deny", never "ask". opencode applies the last rule that matches.
 
@@ -26,6 +28,8 @@ export function permissionRulesForAccess(access, connectedReadTools = []) {
       rule("question", "deny"),
       // Stops a run that keeps repeating the same tool call.
       rule("doom_loop", "deny"),
+      // A page or file read in the run could plant a memory with nobody there to notice.
+      ...memoryPermissions.map((permission) => rule(permission, "deny")),
     ];
   }
 

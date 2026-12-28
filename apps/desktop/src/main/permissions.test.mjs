@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { memoryPermissions } from "./memory/server.mjs";
 import {
   autoReviewAllowedPermissions,
   knownPermissions,
@@ -25,8 +26,10 @@ describe("permissionRulesForMode", () => {
     }
   );
 
-  it("only allows reading and questions by default", () => {
-    expect(allowed("default").sort()).toEqual([...readOnlyPermissions, "question"].sort());
+  it("only allows reading, questions and memory by default", () => {
+    expect(allowed("default").sort()).toEqual(
+      [...readOnlyPermissions, "question", ...memoryPermissions].sort()
+    );
   });
 
   it("never allows shell commands or outside folders in auto-review", () => {

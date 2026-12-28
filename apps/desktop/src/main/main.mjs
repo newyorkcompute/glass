@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { access, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import {
   app,
   BrowserWindow,
@@ -33,6 +33,7 @@ import {
   titleFromPrompt,
   unwrap,
 } from "./opencode-data.mjs";
+import { createMemory } from "./memory/index.mjs";
 import { findModulesDir, findOpencode, opencodeCandidates } from "./opencode-binary.mjs";
 import {
   normalizePermissionMode,
@@ -77,6 +78,11 @@ let opencodeEventLoop;
 let activeWorkspacePath = workspaceRoot;
 let recentWorkspacePaths = [workspaceRoot];
 const sessionPermissionModes = new Map();
+const memory = createMemory({
+  directory: path.join(app.getPath("userData"), "memory"),
+  log: (message) => appendLog("glass", message),
+  onChange: (change) => mainWindow?.webContents.send("memory:changed", change),
+});
 // Which folder each waiting request came from. opencode needs it with the answer.
 const requestDirectories = new Map();
 // Chats started by an automation, and their subagents.
@@ -992,12 +998,18 @@ async function sendPrompt(_event, payload = {}) {
     );
   }
 
+  const system = await memory.prepare(client, {
+    directory: getWorkspaceDirectory(),
+    workspacePath: activeWorkspacePath,
+  });
+
   const promptResult = await client.session.promptAsync({
       sessionID,
       directory: getWorkspaceDirectory(),
       agent: payload.planMode ? "plan" : "build",
       model,
       parts: [...promptParts(text, attachments), ...(skillPart ? [skillPart] : [])],
+      system,
     });
 
   if (promptResult.error) {
@@ -1214,6 +1226,19 @@ registerSkillHandlers({
   getWindow: () => mainWindow,
   getWorkspace: () => activeWorkspacePath,
 });
+ipcMain.handle("memory:get", (_event, workspacePath) => memory.overview(workspacePath));
+ipcMain.handle("memory:save", async (_event, { text, replaces, workspacePath }) => {
+  await memory.save(text, { replaces, workspacePath });
+});
+ipcMain.handle("memory:remove", async (_event, { text, workspacePath }) => {
+  await memory.remove(text, { workspacePath });
+});
+ipcMain.handle("memory:setEnabled", (_event, enabled) => memory.setEnabled(enabled));
+ipcMain.handle("memory:openFolder", async () => {
+  await mkdir(memory.directory, { recursive: true });
+  const error = await shell.openPath(memory.directory);
+  if (error) throw new Error(error);
+});
 
 // A second copy of Glass would run every automation twice.
 const isOnlyInstance = app.requestSingleInstanceLock();
@@ -1269,6 +1294,7 @@ app.on("before-quit", () => {
   void connections.stop();
   automations.stop();
   stopEventSubscription();
+  void memory.close();
   if (opencodeProcess && !opencodeProcess.killed) {
     opencodeProcess.kill("SIGTERM");
   }

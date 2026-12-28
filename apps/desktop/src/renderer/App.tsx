@@ -4,6 +4,7 @@ import {
   Blocks,
   BookOpen,
   BookmarkPlus,
+  Brain,
   CalendarDays,
   Check,
   ChevronDown,
@@ -92,6 +93,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { MemoryDialog } from "@/components/memory-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -173,6 +175,7 @@ const primaryNavItems = [
   { icon: Plug, label: "Plugins" },
   { icon: BookOpen, label: "Skills" },
   { icon: Workflow, label: "Automations" },
+  { icon: Brain, label: "Memory" },
 ] as const;
 
 const providerDefaults: Record<
@@ -393,6 +396,7 @@ export function App() {
   const { connections, run: runConnectionAction } = useConnections();
   const [connectionsView, setConnectionsView] = useState<ConnectionsView | null>(null);
   const [automationsOpen, setAutomationsOpen] = useState(false);
+  const [memoryOpen, setMemoryOpen] = useState(false);
   const [agentRequests, setAgentRequests] = useState<AgentRequest[]>([]);
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [skills, setSkills] = useState<Skill[]>([]);
@@ -1429,6 +1433,8 @@ export function App() {
                         setSkillsOpen(true);
                       } else if (item.label === "Automations") {
                         setAutomationsOpen(true);
+                      } else if (item.label === "Memory") {
+                        setMemoryOpen(true);
                       }
                     }}
                     title={sidebarCollapsed ? item.label : undefined}
@@ -1948,6 +1954,7 @@ export function App() {
         theme={theme}
         toggleSidebar={toggleSidebar}
         toggleTheme={toggleTheme}
+        setMemoryOpen={setMemoryOpen}
         setSettingsOpen={setSettingsOpen}
         saveChatAsSkill={canSaveAsSkill ? saveChatAsSkill : undefined}
         setSkillsOpen={setSkillsOpen}
@@ -1987,6 +1994,11 @@ export function App() {
         open={skillsOpen}
         refresh={refreshSkills}
         skills={skills}
+      />
+      <MemoryDialog
+        onOpenChange={setMemoryOpen}
+        open={memoryOpen}
+        workspace={workspaceContext}
       />
       <Toaster
         position="bottom-right"
@@ -2259,6 +2271,7 @@ function CommandPalette({
   toggleSidebar,
   toggleTheme,
   saveChatAsSkill,
+  setMemoryOpen,
   setSettingsOpen,
   setSkillsOpen,
 }: {
@@ -2280,6 +2293,7 @@ function CommandPalette({
   toggleSidebar: () => void;
   toggleTheme: () => void;
   saveChatAsSkill?: () => Promise<void>;
+  setMemoryOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
   setSkillsOpen: (open: boolean) => void;
 }) {
@@ -2389,6 +2403,15 @@ function CommandPalette({
                 <Settings className="size-4" />
                 Open settings
                 <CommandShortcut>⌘,</CommandShortcut>
+              </CommandItem>
+              <CommandItem
+                onSelect={() => {
+                  onOpenChange(false);
+                  setMemoryOpen(true);
+                }}
+              >
+                <Brain className="size-4" />
+                Open memory
               </CommandItem>
               <CommandItem
                 onSelect={() => {

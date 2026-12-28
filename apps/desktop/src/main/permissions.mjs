@@ -1,3 +1,5 @@
+import { memoryPermissions } from "./memory/server.mjs";
+
 export const knownPermissions = [
   "read",
   "list",
@@ -14,12 +16,14 @@ export const knownPermissions = [
   "websearch",
   "doom_loop",
   "skill",
+  ...memoryPermissions,
 ];
 
 export const readOnlyPermissions = ["read", "list", "glob", "grep", "lsp", "skill"];
 
 // The agent asking a question is itself the request for the person's input.
-const defaultAllowedPermissions = [...readOnlyPermissions, "question"];
+// Memory changes are shown in a notification instead, where they can be undone.
+const defaultAllowedPermissions = [...readOnlyPermissions, "question", ...memoryPermissions];
 
 export const autoReviewAllowedPermissions = [
   ...defaultAllowedPermissions,

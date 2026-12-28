@@ -2,6 +2,8 @@
 // passed through OPENCODE_CONFIG_CONTENT, so nothing is written to the user's
 // project folder, and it must never contain a real API key.
 
+import { MEMORY_SERVER_NAME } from "./memory/server.mjs";
+
 const builtInProviders = {
   anthropic: {
     baseUrl: "https://api.anthropic.com/v1",
@@ -98,12 +100,10 @@ export function buildRuntimeConfig({ secrets, custom, gatewayUrl, gatewayToken, 
     };
   }
 
-  if (!mcp) return { provider };
-
   // Subagents don't get the chat's own rules, and opencode allows a tool that no
-  // rule names, so connected tools need one that covers every agent.
+  // rule names, so connected tools and memory need one that covers every agent.
   const permission = Object.fromEntries(
-    Object.keys(mcp).map((server) => [`${server}_*`, "ask"])
+    [MEMORY_SERVER_NAME, ...Object.keys(mcp ?? {})].map((server) => [`${server}_*`, "ask"])
   );
-  return { provider, mcp, permission };
+  return { provider, ...(mcp ? { mcp } : {}), permission };
 }
