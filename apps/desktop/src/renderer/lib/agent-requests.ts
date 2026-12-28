@@ -8,6 +8,8 @@ export type AgentRequest =
       sessionID: string;
       permission: string;
       patterns: string[];
+      callID?: string;
+      toolInput?: string;
     }
   | { kind: "question"; id: string; sessionID: string; questions: AgentQuestion[] };
 
@@ -31,7 +33,24 @@ export function updateRequests(requests: AgentRequest[], event: OpencodeEvent): 
         sessionID: event.sessionID,
         permission: event.request.permission,
         patterns: event.request.patterns ?? [],
+        callID: event.request.tool?.callID,
+        toolInput: event.request.toolInput,
       });
+    // opencode often asks a moment before it says what the tool would be called with.
+    case "message.part.updated": {
+      const { callID, state } = event.part;
+      const input = state?.input;
+      const waiting = requests.some(
+        (request) =>
+          request.kind === "permission" && request.callID === callID && !request.toolInput
+      );
+      if (!callID || !waiting || !input || Object.keys(input).length === 0) return requests;
+      return requests.map((request) =>
+        request.kind === "permission" && request.callID === callID
+          ? { ...request, toolInput: JSON.stringify(input, null, 2) }
+          : request
+      );
+    }
     case "question.asked":
       return addRequest(requests, {
         kind: "question",

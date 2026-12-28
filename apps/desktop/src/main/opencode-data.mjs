@@ -369,3 +369,32 @@ export function runningMessageSummary(message, liveText = new Map()) {
     ),
   };
 }
+
+/**
+ * Adds what a tool would be called with to each permission request, because
+ * opencode's request only names the tool. Works for chats that aren't open too.
+ */
+export function createToolInputTracker() {
+  const inputs = new Map();
+
+  return (event) => {
+    if (event.type === "message.part.updated" && event.part?.type === "tool") {
+      const { callID, state } = event.part;
+      if (!inputs.has(event.sessionID)) inputs.set(event.sessionID, new Map());
+      const session = inputs.get(event.sessionID);
+      if (state?.status === "completed" || state?.status === "error") session.delete(callID);
+      else session.set(callID, state?.input);
+      return event;
+    }
+
+    if (event.type === "session.idle" || event.type === "session.deleted") {
+      inputs.delete(event.sessionID);
+      return event;
+    }
+
+    if (event.type !== "permission.asked") return event;
+    const input = inputs.get(event.sessionID)?.get(event.request?.tool?.callID);
+    if (!input || Object.keys(input).length === 0) return event;
+    return { ...event, request: { ...event.request, toolInput: safeStringify(input) } };
+  };
+}

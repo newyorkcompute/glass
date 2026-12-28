@@ -18,9 +18,10 @@ describe("permissionRulesForMode", () => {
   it.each(["default", "auto-review", "full-access"])(
     "covers every known permission in %s mode",
     (mode) => {
-      expect(permissionRulesForMode(mode).map((rule) => rule.permission)).toEqual(
-        knownPermissions
-      );
+      expect(permissionRulesForMode(mode).map((rule) => rule.permission)).toEqual([
+        "*",
+        ...knownPermissions,
+      ]);
     }
   );
 
@@ -37,7 +38,24 @@ describe("permissionRulesForMode", () => {
   });
 
   it("allows everything with full access", () => {
-    expect(allowed("full-access")).toEqual(knownPermissions);
+    expect(allowed("full-access")).toEqual(["*", ...knownPermissions]);
+  });
+
+  it.each(["default", "auto-review"])("asks before unknown tools in %s mode", (mode) => {
+    expect(permissionRulesForMode(mode)[0]).toEqual({
+      permission: "*",
+      pattern: "*",
+      action: "ask",
+    });
+  });
+
+  it("allows connected tools that only read", () => {
+    const rules = permissionRulesForMode("default", ["glass_gmail_get_message"]);
+    expect(rules.at(-1)).toEqual({
+      permission: "glass_gmail_get_message",
+      pattern: "*",
+      action: "allow",
+    });
   });
 });
 

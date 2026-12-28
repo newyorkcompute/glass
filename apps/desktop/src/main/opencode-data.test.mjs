@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  createToolInputTracker,
   formatError,
   messageSummary,
   normalizeEventPayload,
@@ -199,5 +200,32 @@ describe("runningMessageSummary", () => {
     expect(
       runningMessageSummary({ info: { id: "m1", role: "assistant" }, parts: [] })
     ).toEqual({ id: "m1", role: "assistant", content: "", textParts: {} });
+  });
+});
+
+describe("createToolInputTracker", () => {
+  const part = (status, input) => ({
+    type: "message.part.updated",
+    sessionID: "s1",
+    part: { type: "tool", callID: "c1", state: { status, input } },
+  });
+  const asked = {
+    type: "permission.asked",
+    sessionID: "s1",
+    request: { id: "p1", permission: "glass_gmail_send_message", tool: { callID: "c1" } },
+  };
+
+  it("shows what the tool would send", () => {
+    const track = createToolInputTracker();
+    track(part("running", { to: "a@b.c" }));
+    expect(JSON.parse(track(asked).request.toolInput)).toEqual({ to: "a@b.c" });
+  });
+
+  it("leaves a request alone when the input is unknown or finished", () => {
+    const track = createToolInputTracker();
+    expect(track(asked)).toBe(asked);
+    track(part("running", { to: "a@b.c" }));
+    track(part("completed", { to: "a@b.c" }));
+    expect(track(asked)).toBe(asked);
   });
 });

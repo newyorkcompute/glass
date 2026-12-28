@@ -18,6 +18,10 @@ single desktop app.
   by workspace with git branch context.
 - **Tool permissions** — Three modes (Default, Auto-review, Full access) with an
   interactive approval dialog for non-readonly actions.
+- **Connected tools** — Connect Gmail, Google Calendar, Google Drive, Slack,
+  Notion, Linear or any MCP server from **Plugins**. Listed services can read
+  without asking; anything that sends, changes or deletes asks first. Sign-ins
+  stay in the main process and never reach the model or the agent.
 - **Automations** — Run a prompt on a schedule, on your own computer, while Glass
   is open. Each one has its own limits on what it may do unattended, plus a run
   history and notifications.
@@ -80,6 +84,13 @@ npm run build        # production build
 npm run typecheck    # TypeScript check
 npm run check:desktop
 ```
+
+## Connecting Google and Slack
+
+Google and Slack only accept registered apps, and Glass does not ship with one
+yet. The first time you connect either, Glass walks you through creating your
+own: a Google OAuth client of type **Desktop app**, or a Slack app from a
+prefilled link. Notion and Linear need no setup.
 
 ## Overriding the opencode binary
 
