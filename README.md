@@ -75,6 +75,9 @@ apps/
   desktop/        Electron + React + Tailwind + shadcn/ui
 ```
 
+`.claude/skills` holds design skills for agents working on this repository, from
+[jakubkrehel/skills](https://github.com/jakubkrehel/skills).
+
 Future shared libraries (`libs/core`, `libs/agents`, `libs/skills`, etc.) will
 be added as the product grows.
 
