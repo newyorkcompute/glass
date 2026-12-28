@@ -316,6 +316,10 @@ export type GlassBridge = {
   ) => Promise<SendChatMessageResult>;
   listSkills: () => Promise<Skill[]>;
   createSkill: (payload: NewSkill) => Promise<Skill>;
+  draftSkill: (payload: {
+    sessionID: string;
+    settings: ChatSettings;
+  }) => Promise<Omit<NewSkill, "scope">>;
   updateSkill: (payload: {
     path: string;
     description: string;

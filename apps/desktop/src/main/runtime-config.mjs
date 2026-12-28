@@ -98,5 +98,12 @@ export function buildRuntimeConfig({ secrets, custom, gatewayUrl, gatewayToken, 
     };
   }
 
-  return mcp ? { provider, mcp } : { provider };
+  if (!mcp) return { provider };
+
+  // Subagents don't get the chat's own rules, and opencode allows a tool that no
+  // rule names, so connected tools need one that covers every agent.
+  const permission = Object.fromEntries(
+    Object.keys(mcp).map((server) => [`${server}_*`, "ask"])
+  );
+  return { provider, mcp, permission };
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Connection } from "@/types";
-import { describeConnectedTool, readableError } from "./connections";
+import { describeConnectedTool } from "./connections";
 
 const gmail = {
   name: "Gmail",
@@ -21,14 +21,5 @@ describe("describeConnectedTool", () => {
   it("leaves built-in and unknown permissions alone", () => {
     expect(describeConnectedTool("bash", [gmail])).toBeNull();
     expect(describeConnectedTool("glass_other_tool", [gmail])).toBeNull();
-  });
-});
-
-describe("readableError", () => {
-  it("drops the prefix Electron adds", () => {
-    const error = new Error(
-      "Error invoking remote method 'connections:run': Error: Paste the client ID."
-    );
-    expect(readableError(error)).toBe("Paste the client ID.");
   });
 });

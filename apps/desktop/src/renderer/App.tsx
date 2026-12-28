@@ -3,6 +3,7 @@ import {
   Bot,
   Blocks,
   BookOpen,
+  BookmarkPlus,
   CalendarDays,
   Check,
   ChevronDown,
@@ -101,7 +102,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { SkillMenu, useSkillMenu } from "@/components/skills/skill-menu";
-import { SkillsDialog } from "@/components/skills/skills-dialog";
+import { type ChatDraft, SkillsDialog } from "@/components/skills/skills-dialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   Command,
@@ -133,6 +134,7 @@ import {
   type ConnectionsView,
 } from "@/components/connections-dialog";
 import { useConnections } from "@/lib/use-connections";
+import { ipcErrorMessage } from "@/lib/ipc-error";
 import { cn } from "@/lib/utils";
 import { toast, Toaster } from "sonner";
 import type {
@@ -388,6 +390,8 @@ export function App() {
   const [agentRequests, setAgentRequests] = useState<AgentRequest[]>([]);
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [skills, setSkills] = useState<Skill[]>([]);
+  const [chatDraft, setChatDraft] = useState<ChatDraft | null>(null);
+  const chatDraftRequestRef = useRef(0);
   const [provider, setProvider] = useState<ModelProvider>("anthropic");
   const [apiKeyDraft, setApiKeyDraft] = useState("");
   const [savedKeys, setSavedKeys] = useState<SavedKeys>({});
@@ -977,6 +981,41 @@ export function App() {
   const isStreaming = messages.some(
     (message) => message.role === "assistant" && message.pending
   );
+
+  const canSaveAsSkill = Boolean(opencodeSessionId) && messages.length > 0 && !isStreaming;
+
+  const closeChatDraft = useCallback(() => {
+    // A draft that arrives after this is ignored.
+    chatDraftRequestRef.current += 1;
+    setChatDraft(null);
+  }, []);
+
+  const saveChatAsSkill = async () => {
+    if (!opencodeSessionId) {
+      return;
+    }
+
+    const request = (chatDraftRequestRef.current += 1);
+    setChatDraft({ draft: null });
+    setSkillsOpen(true);
+
+    try {
+      const draft = await window.glass.draftSkill({
+        sessionID: opencodeSessionId,
+        settings: chatSettings,
+      });
+
+      if (request === chatDraftRequestRef.current) {
+        setChatDraft({ draft: { ...draft, scope: "personal" } });
+      }
+    } catch (error) {
+      if (request === chatDraftRequestRef.current) {
+        closeChatDraft();
+        setSkillsOpen(false);
+        toast.error(ipcErrorMessage(error));
+      }
+    }
+  };
 
   const abortSession = useCallback(async () => {
     const sessionId = opencodeSessionIdRef.current;
@@ -1655,6 +1694,18 @@ export function App() {
                 )}
               </div>
               <div className="flex items-center gap-2" style={windowNoDragStyle}>
+                {canSaveAsSkill && (
+                  <Button
+                    className="text-zinc-600 dark:text-zinc-300"
+                    onClick={() => void saveChatAsSkill()}
+                    size="sm"
+                    title="Turn this chat into steps you can reuse"
+                    variant="ghost"
+                  >
+                    <BookmarkPlus className="size-4" />
+                    Save as skill
+                  </Button>
+                )}
                 <RuntimeBadge status={runtimeStatus} />
                 {!runtimeStatus?.running && (
                   <Button
@@ -1777,6 +1828,7 @@ export function App() {
         toggleSidebar={toggleSidebar}
         toggleTheme={toggleTheme}
         setSettingsOpen={setSettingsOpen}
+        saveChatAsSkill={canSaveAsSkill ? saveChatAsSkill : undefined}
         setSkillsOpen={setSkillsOpen}
       />
       <RequestDialog
@@ -1799,8 +1851,10 @@ export function App() {
         view={connectionsView}
       />
       <SkillsDialog
+        chatDraft={chatDraft}
         hasWorkspace={workspaceContext.hasWorkspace}
         onOpenChange={setSkillsOpen}
+        onChatDraftClose={closeChatDraft}
         onUse={pickSkill}
         open={skillsOpen}
         refresh={refreshSkills}
@@ -2093,6 +2147,7 @@ function CommandPalette({
   theme,
   toggleSidebar,
   toggleTheme,
+  saveChatAsSkill,
   setSettingsOpen,
   setSkillsOpen,
 }: {
@@ -2113,6 +2168,7 @@ function CommandPalette({
   theme: "dark" | "light";
   toggleSidebar: () => void;
   toggleTheme: () => void;
+  saveChatAsSkill?: () => Promise<void>;
   setSettingsOpen: (open: boolean) => void;
   setSkillsOpen: (open: boolean) => void;
 }) {
@@ -2239,6 +2295,17 @@ function CommandPalette({
             </CommandGroup>
             {opencodeSessionId && (
               <CommandGroup heading="Session">
+                {saveChatAsSkill && (
+                  <CommandItem
+                    onSelect={() => {
+                      onOpenChange(false);
+                      void saveChatAsSkill();
+                    }}
+                  >
+                    <BookmarkPlus className="size-4" />
+                    Save this chat as a skill
+                  </CommandItem>
+                )}
                 <CommandItem
                   onSelect={() => {
                     onOpenChange(false);

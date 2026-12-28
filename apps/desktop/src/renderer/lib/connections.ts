@@ -11,12 +11,6 @@ export const connectionStatusLabels: Record<Connection["status"], string> = {
   failed: "Not working",
 };
 
-/** Electron puts its own prefix in front of messages from the main process. */
-export function readableError(error: unknown) {
-  const message = error instanceof Error ? error.message : String(error);
-  return message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, "");
-}
-
 /** Turns "glass_gmail_send_message" into the service and the tool's own title. */
 export function describeConnectedTool(permission: string, connections: Connection[]) {
   if (!permission.startsWith(TOOL_PREFIX)) return null;

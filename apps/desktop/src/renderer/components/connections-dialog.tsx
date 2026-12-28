@@ -25,7 +25,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { connectionStatusLabels, readableError } from "@/lib/connections";
+import { connectionStatusLabels } from "@/lib/connections";
+import { ipcErrorMessage } from "@/lib/ipc-error";
 import type { RunConnectionAction } from "@/lib/use-connections";
 import { cn } from "@/lib/utils";
 import type { Connection } from "@/types";
@@ -206,7 +207,7 @@ function ConnectionDetail({
     try {
       await action();
     } catch (error) {
-      const message = readableError(error);
+      const message = ipcErrorMessage(error);
       // The person pressed Cancel, so they already know.
       if (message !== "Sign-in was cancelled.") toast.error(message);
     } finally {
@@ -397,7 +398,7 @@ function AppForm({
       await run("saveApp", { appId: app.id, clientId, clientSecret });
       onSaved();
     } catch (failure) {
-      setError(readableError(failure));
+      setError(ipcErrorMessage(failure));
     }
   }
 
@@ -411,7 +412,7 @@ function AppForm({
               className="h-auto px-0"
               onClick={() =>
                 void run("openSetupLink", { appId: app.id, step: index }).catch(
-                  (failure) => setError(readableError(failure))
+                  (failure) => setError(ipcErrorMessage(failure))
                 )
               }
               type="button"
@@ -484,7 +485,7 @@ function CustomConnectionForm({
       );
       onAdded();
     } catch (failure) {
-      setError(readableError(failure));
+      setError(ipcErrorMessage(failure));
     } finally {
       setBusy(false);
     }
