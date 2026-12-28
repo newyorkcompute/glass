@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  createToolInputTracker,
   formatError,
   messageSummary,
   normalizeEventPayload,
   promptParts,
+  runningMessageSummary,
   safePromptAttachments,
   splitModelSelection,
   titleFromPrompt,
@@ -57,6 +59,18 @@ describe("normalizeEventPayload", () => {
         properties: { error: { name: "APIError", data: { message: "Bad key" } } },
       })
     ).toEqual({ type: "session.error", sessionID: null, error: "Bad key" });
+  });
+
+  it("passes on the agent's questions", () => {
+    const request = { id: "q1", sessionID: "s1", questions: [] };
+    const expected = { type: "question.asked", sessionID: "s1", request };
+
+    expect(normalizeEventPayload({ type: "question.asked", properties: request })).toEqual(
+      expected
+    );
+    expect(
+      normalizeEventPayload({ type: "sync", name: "question.asked.1", data: request })
+    ).toEqual(expected);
   });
 
   it("ignores events it does not know", () => {
@@ -162,5 +176,56 @@ describe("errors", () => {
     expect(unwrap({ data: { id: "s1" } }, "Loading")).toEqual({ id: "s1" });
     expect(() => unwrap({ error: "nope" }, "Loading")).toThrow("Loading failed: nope");
     expect(() => unwrap({}, "Loading")).toThrow(/empty response/);
+  });
+});
+
+describe("runningMessageSummary", () => {
+  it("shows text that has streamed in but is not saved yet", () => {
+    const message = {
+      info: { id: "m1", role: "assistant" },
+      parts: [
+        { id: "a", type: "text", text: "Saved" },
+        { id: "b", type: "text", text: "" },
+      ],
+    };
+
+    expect(runningMessageSummary(message, new Map([["b", "Live"]]))).toMatchObject({
+      id: "m1",
+      content: "Saved\nLive",
+      textParts: { a: { type: "text", text: "Saved" }, b: { type: "text", text: "Live" } },
+    });
+  });
+
+  it("keeps a reply that has no text yet", () => {
+    expect(
+      runningMessageSummary({ info: { id: "m1", role: "assistant" }, parts: [] })
+    ).toEqual({ id: "m1", role: "assistant", content: "", textParts: {} });
+  });
+});
+
+describe("createToolInputTracker", () => {
+  const part = (status, input) => ({
+    type: "message.part.updated",
+    sessionID: "s1",
+    part: { type: "tool", callID: "c1", state: { status, input } },
+  });
+  const asked = {
+    type: "permission.asked",
+    sessionID: "s1",
+    request: { id: "p1", permission: "glass_gmail_send_message", tool: { callID: "c1" } },
+  };
+
+  it("shows what the tool would send", () => {
+    const track = createToolInputTracker();
+    track(part("running", { to: "a@b.c" }));
+    expect(JSON.parse(track(asked).request.toolInput)).toEqual({ to: "a@b.c" });
+  });
+
+  it("leaves a request alone when the input is unknown or finished", () => {
+    const track = createToolInputTracker();
+    expect(track(asked)).toBe(asked);
+    track(part("running", { to: "a@b.c" }));
+    track(part("completed", { to: "a@b.c" }));
+    expect(track(asked)).toBe(asked);
   });
 });

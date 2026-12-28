@@ -59,6 +59,8 @@ export type ToolCallSummary = {
   error?: string;
 };
 
+export type TextPart = { type: "text" | "reasoning"; text: string };
+
 export type StoredChatMessage = {
   id: string;
   role: "user" | "assistant";
@@ -66,6 +68,8 @@ export type StoredChatMessage = {
   attachments?: ChatAttachment[];
   reasoning?: string;
   tools?: ToolCallSummary[];
+  /** Text received so far, by part, while the reply is being written. */
+  textParts?: Record<string, TextPart>;
 };
 
 export type SidebarSession = {
@@ -76,13 +80,25 @@ export type SidebarSession = {
   workspacePath: string | null;
 };
 
+export type PermissionReply = "once" | "always" | "reject";
+
+export type AgentQuestion = {
+  question: string;
+  header: string;
+  options: Array<{ label: string; description: string }>;
+  multiple?: boolean;
+  custom?: boolean;
+};
+
 export type LoadedSession = {
   session: SidebarSession;
+  running: boolean;
   messages: StoredChatMessage[];
   workspaceContext?: WorkspaceContext;
 };
 
 export type SendChatMessagePayload = {
+  clientRequestID: string;
   text: string;
   attachments?: ChatAttachment[];
   permissionMode?: "default" | "auto-review" | "full-access";
@@ -96,6 +112,7 @@ export type SendChatMessageResult = {
 };
 
 export type OpencodeEvent =
+  | { type: "chat.started"; sessionID: string; clientRequestID: string }
   | {
       type: "session.created" | "session.updated" | "session.deleted";
       sessionID: string;
@@ -160,14 +177,26 @@ export type OpencodeEvent =
         id: string;
         permission: string;
         patterns: string[];
-        tool?: { messageID: string; callID: string };
+        tool?: { callID: string };
+        /** What a tool would be called with, as text. */
+        toolInput?: string;
       };
     }
   | {
       type: "permission.replied";
       sessionID: string;
       requestID: string;
-      reply: "once" | "always" | "reject";
+      reply: PermissionReply;
+    }
+  | {
+      type: "question.asked";
+      sessionID: string;
+      request: { id: string; questions: AgentQuestion[] };
+    }
+  | {
+      type: "question.replied" | "question.rejected";
+      sessionID: string;
+      requestID: string;
     };
 
 export type ConnectionTool = {
@@ -248,8 +277,12 @@ export type GlassBridge = {
   }) => Promise<void>;
   replyPermission: (payload: {
     requestID: string;
-    reply: "once" | "always" | "reject";
+    reply: PermissionReply;
     message?: string;
+  }) => Promise<void>;
+  replyQuestion: (payload: {
+    requestID: string;
+    answers: string[][] | null;
   }) => Promise<void>;
   getSecrets: (payload: {
     provider: ModelProvider;

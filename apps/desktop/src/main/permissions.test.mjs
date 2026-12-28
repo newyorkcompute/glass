@@ -25,8 +25,8 @@ describe("permissionRulesForMode", () => {
     }
   );
 
-  it("only allows reading by default", () => {
-    expect(allowed("default").sort()).toEqual([...readOnlyPermissions].sort());
+  it("only allows reading and questions by default", () => {
+    expect(allowed("default").sort()).toEqual([...readOnlyPermissions, "question"].sort());
   });
 
   it("never allows shell commands or outside folders in auto-review", () => {
@@ -70,17 +70,18 @@ describe("normalizePermissionMode", () => {
 describe("permissionReplyForMode", () => {
   it.each([
     ["default", "read", "always"],
-    ["default", "bash", "reject"],
+    ["default", "question", "always"],
+    ["default", "bash", null],
     ["auto-review", "edit", "once"],
-    ["auto-review", "bash", "reject"],
+    ["auto-review", "bash", null],
     ["full-access", "bash", "always"],
-    ["unknown", "edit", "reject"],
+    ["unknown", "edit", null],
   ])("in %s mode answers %s with %s", (mode, permission, reply) => {
     expect(permissionReplyForMode(mode, { permission })).toBe(reply);
   });
 
-  it("rejects a request that names no permission", () => {
-    expect(permissionReplyForMode("default", undefined)).toBe("reject");
-    expect(permissionReplyForMode("auto-review", {})).toBe("reject");
+  it("leaves a request that names no permission to the person", () => {
+    expect(permissionReplyForMode("default", undefined)).toBeNull();
+    expect(permissionReplyForMode("auto-review", {})).toBeNull();
   });
 });

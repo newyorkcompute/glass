@@ -109,12 +109,17 @@ import {
   CommandList,
   CommandShortcut,
 } from "@/components/ui/command";
+import { RequestDialog } from "@/components/request-dialog";
+import { removeRequest, updateRequests, type AgentRequest } from "@/lib/agent-requests";
 import {
+  appendTextDelta,
   ensureAssistantMessage,
   findLastPendingAssistantIndex,
   formatRelativeTime,
   groupSessionsByWorkspace,
+  openMessages,
   sameChatView,
+  setTextPart,
   sortSessions,
   upsertTool,
   type ChatMessage,
@@ -124,7 +129,6 @@ import {
   ConnectionsDialog,
   type ConnectionsView,
 } from "@/components/connections-dialog";
-import { describeConnectedTool } from "@/lib/connections";
 import { useConnections } from "@/lib/use-connections";
 import { cn } from "@/lib/utils";
 import { toast, Toaster } from "sonner";
@@ -218,7 +222,7 @@ const permissionOptions: Record<
   "auto-review": {
     icon: ShieldCheck,
     label: "Auto-review",
-    description: "Let Glass inspect context and ask before risky actions.",
+    description: "Edit files and browse freely, and ask before running commands.",
   },
   "full-access": {
     icon: ShieldAlert,
@@ -354,7 +358,6 @@ export function App() {
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null);
   const [sessions, setSessions] = useState<SidebarSession[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const messagesRef = useRef<ChatMessage[]>([]);
   const [workspaceContext, setWorkspaceContext] = useState<WorkspaceContext>({
     hasWorkspace: true,
     name: "glass",
@@ -377,13 +380,7 @@ export function App() {
   const { connections, run: runConnectionAction } = useConnections();
   const [connectionsView, setConnectionsView] = useState<ConnectionsView | null>(null);
   const [automationsOpen, setAutomationsOpen] = useState(false);
-  const [pendingPermission, setPendingPermission] = useState<{
-    id: string;
-    permission: string;
-    patterns: string[];
-    sessionID: string;
-    callID?: string;
-  } | null>(null);
+  const [agentRequests, setAgentRequests] = useState<AgentRequest[]>([]);
   const [provider, setProvider] = useState<ModelProvider>("anthropic");
   const [apiKeyDraft, setApiKeyDraft] = useState("");
   const [savedKeys, setSavedKeys] = useState<SavedKeys>({});
@@ -404,16 +401,7 @@ export function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const activeAssistantMessageIdRef = useRef<string | null>(null);
-  messagesRef.current = messages;
-
-  const pendingTool =
-    pendingPermission &&
-    describeConnectedTool(pendingPermission.permission, connections);
-  const pendingToolInput =
-    pendingPermission?.callID &&
-    messages
-      .flatMap((message) => message.tools ?? [])
-      .find((tool) => tool.id === pendingPermission.callID)?.input;
+  const clientRequestIdRef = useRef<string | null>(null);
 
   const runtimeCopy = useMemo(() => {
     if (!runtimeStatus) {
@@ -450,6 +438,7 @@ export function App() {
       setOpencodeSessionId(null);
       setNavigationState({ history: [null], index: 0 });
       activeAssistantMessageIdRef.current = null;
+      clientRequestIdRef.current = null;
       void refreshSessions();
     },
     [refreshSessions]
@@ -467,6 +456,8 @@ export function App() {
 
   const openView = useCallback(
     async (view: ChatView) => {
+      clientRequestIdRef.current = null;
+
       if (!view) {
         setMessages([]);
         setOpencodeSessionId(null);
@@ -482,8 +473,9 @@ export function App() {
           setWorkspaceContext(result.workspaceContext);
         }
         setOpencodeSessionId(result.session.id);
-        setMessages(result.messages.map((message) => ({ ...message, pending: false })));
-        activeAssistantMessageIdRef.current = null;
+        const opened = openMessages(result.messages, result.running);
+        setMessages(opened);
+        activeAssistantMessageIdRef.current = result.running ? (opened.at(-1)?.id ?? null) : null;
         await refreshSessions();
       } catch (error) {
         toast.error(`Failed to load session: ${getErrorMessage(error)}`);
@@ -609,11 +601,17 @@ export function App() {
   const handleOpencodeEvent = useCallback(
     (event: OpencodeEvent) => {
       const currentSessionId = opencodeSessionIdRef.current;
-      const isOurSession = (sessionID: string) =>
-        sessionID === currentSessionId ||
-        (currentSessionId === null && findLastPendingAssistantIndex(messagesRef.current) !== -1);
+      const isOurSession = (sessionID: string) => sessionID === currentSessionId;
+
+      setAgentRequests((current) => updateRequests(current, event));
 
       switch (event.type) {
+        case "chat.started": {
+          if (event.clientRequestID === clientRequestIdRef.current) {
+            setOpencodeSessionId(event.sessionID);
+          }
+          return;
+        }
         case "session.created":
         case "session.updated":
         case "session.deleted": {
@@ -625,10 +623,6 @@ export function App() {
             return;
           }
 
-          if (currentSessionId === null) {
-            setOpencodeSessionId(event.sessionID);
-          }
-
           activeAssistantMessageIdRef.current = event.info.id;
           setMessages((current) =>
             ensureAssistantMessage(current, event.info.id)
@@ -636,6 +630,9 @@ export function App() {
           return;
         }
         case "message.part.delta": {
+          if (isOurSession(event.sessionID) && event.field === "text") {
+            setMessages((current) => appendTextDelta(current, event));
+          }
           return;
         }
         case "message.part.updated": {
@@ -646,21 +643,13 @@ export function App() {
             return;
           }
 
-          if (event.part.type === "text" && !event.part.ignored) {
-            setMessages((current) =>
-              ensureAssistantMessage(current, event.part.messageID, () => ({
-                content: event.part.text ?? "",
-              }))
-            );
-            return;
-          }
-
-          if (event.part.type === "reasoning" && !event.part.ignored) {
-            setMessages((current) =>
-              ensureAssistantMessage(current, event.part.messageID, (message) => ({
-                reasoning: event.part.text ?? message.reasoning,
-              }))
-            );
+          if (event.part.type === "text" || event.part.type === "reasoning") {
+            if (!event.part.ignored) {
+              const { id, messageID, text = "", type } = event.part;
+              setMessages((current) =>
+                ensureAssistantMessage(current, messageID, setTextPart(id, { type, text }))
+              );
+            }
             return;
           }
 
@@ -729,17 +718,6 @@ export function App() {
             });
           }
           void refreshSessions();
-          return;
-        }
-        case "permission.asked": {
-          if (!event.request) return;
-          setPendingPermission({
-            id: event.request.id,
-            permission: event.request.permission,
-            patterns: event.request.patterns ?? [],
-            sessionID: event.sessionID,
-            callID: event.request.tool?.callID,
-          });
           return;
         }
         default:
@@ -912,6 +890,7 @@ export function App() {
     setInput("");
     const assistantId = crypto.randomUUID();
     activeAssistantMessageIdRef.current = null;
+    clientRequestIdRef.current = assistantId;
 
     setMessages((current) => [
       ...current,
@@ -926,6 +905,7 @@ export function App() {
 
     try {
       const result = await window.glass.sendChatMessage({
+        clientRequestID: assistantId,
         attachments,
         permissionMode,
         planMode,
@@ -934,11 +914,13 @@ export function App() {
         settings: chatSettings,
       });
 
-      setOpencodeSessionId(result.sessionID);
-      replaceCurrentHistoryEntry({
-        sessionID: result.sessionID,
-        workspacePath: workspaceContext.hasWorkspace ? workspaceContext.path : null,
-      });
+      // The person may have opened another chat in the meantime.
+      if (clientRequestIdRef.current === assistantId) {
+        replaceCurrentHistoryEntry({
+          sessionID: result.sessionID,
+          workspacePath: workspaceContext.hasWorkspace ? workspaceContext.path : null,
+        });
+      }
       void refreshSessions();
       void refreshStatus();
     } catch (error) {
@@ -947,6 +929,7 @@ export function App() {
           chatMessage.id === assistantId
             ? {
                 ...chatMessage,
+                pending: false,
                 content: `I could not get a response from local opencode: ${getErrorMessage(
                   error
                 )}`,
@@ -1086,6 +1069,13 @@ export function App() {
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [abortSession, deleteSession, openView, startNewChat]);
+
+  const replyToRequest = (requestID: string, reply: () => Promise<void>) => {
+    setAgentRequests((current) => removeRequest(current, requestID));
+    reply().catch((error: unknown) => {
+      toast.error(`Your answer did not reach the assistant: ${getErrorMessage(error)}`);
+    });
+  };
 
   const saveApiKey = async (apiKey: string) => {
     try {
@@ -1752,99 +1742,19 @@ export function App() {
         toggleTheme={toggleTheme}
         setSettingsOpen={setSettingsOpen}
       />
-      <Dialog
-        open={pendingPermission !== null}
-        onOpenChange={(open) => {
-          if (!open && pendingPermission) {
-            void window.glass.replyPermission({
-              requestID: pendingPermission.id,
-              reply: "reject",
-              message: "User dismissed the permission dialog.",
-            });
-            setPendingPermission(null);
-          }
-        }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Permission request</DialogTitle>
-            <DialogDescription>
-              The assistant wants to perform an action that requires your approval.
-            </DialogDescription>
-          </DialogHeader>
-          {pendingPermission && (
-            <div className="space-y-3 py-2">
-              <div className="space-y-1">
-                <Label>{pendingTool ? pendingTool.service : "Permission"}</Label>
-                <p
-                  className={cn(
-                    "rounded-lg border bg-muted/30 p-2.5 text-sm",
-                    !pendingTool && "font-mono"
-                  )}
-                >
-                  {pendingTool ? pendingTool.title : pendingPermission.permission}
-                </p>
-              </div>
-              {pendingTool && pendingToolInput && (
-                <div className="space-y-1">
-                  <Label>Details</Label>
-                  <pre className="max-h-60 overflow-auto rounded-lg border bg-muted/30 p-2.5 font-mono text-xs break-words whitespace-pre-wrap">
-                    {pendingToolInput}
-                  </pre>
-                </div>
-              )}
-              {!pendingTool && pendingPermission.patterns.length > 0 && (
-                <div className="space-y-1">
-                  <Label>Patterns</Label>
-                  <div className="rounded-lg border bg-muted/30 p-2.5 font-mono text-xs">
-                    {pendingPermission.patterns.join(", ")}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button
-              onClick={() => {
-                if (!pendingPermission) return;
-                void window.glass.replyPermission({
-                  requestID: pendingPermission.id,
-                  reply: "reject",
-                });
-                setPendingPermission(null);
-              }}
-              variant="outline"
-            >
-              Deny
-            </Button>
-            <Button
-              onClick={() => {
-                if (!pendingPermission) return;
-                void window.glass.replyPermission({
-                  requestID: pendingPermission.id,
-                  reply: "once",
-                });
-                setPendingPermission(null);
-              }}
-              variant="outline"
-            >
-              Allow once
-            </Button>
-            <Button
-              onClick={() => {
-                if (!pendingPermission) return;
-                void window.glass.replyPermission({
-                  requestID: pendingPermission.id,
-                  reply: "always",
-                });
-                setPendingPermission(null);
-              }}
-            >
-              Allow always
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <RequestDialog
+        chatTitle={
+          sessions.find((session) => session.id === agentRequests[0]?.sessionID)?.title
+        }
+        onAnswer={(requestID, answers) =>
+          replyToRequest(requestID, () => window.glass.replyQuestion({ requestID, answers }))
+        }
+        onPermission={(requestID, reply) =>
+          replyToRequest(requestID, () => window.glass.replyPermission({ requestID, reply }))
+        }
+        connections={connections}
+        request={agentRequests[0]}
+      />
       <ConnectionsDialog
         connections={connections}
         onViewChange={setConnectionsView}

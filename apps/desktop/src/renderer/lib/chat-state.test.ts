@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SidebarSession, ToolCallSummary, WorkspaceContext } from "@/types";
 
 import {
+  appendTextDelta,
+  openMessages,
+  setTextPart,
   ensureAssistantMessage,
   formatRelativeTime,
   groupSessionsByWorkspace,
@@ -124,5 +127,57 @@ describe("formatRelativeTime", () => {
     [2 * 86_400_000, "2d"],
   ])("shows %i ms ago as %s", (ago, text) => {
     expect(formatRelativeTime(Date.now() - ago)).toBe(text);
+  });
+});
+
+describe("streamed text", () => {
+  const start = ensureAssistantMessage([], "m1", setTextPart("t1", { type: "text", text: "" }));
+
+  it("adds deltas to their own part", () => {
+    let messages = ensureAssistantMessage(
+      start,
+      "m1",
+      setTextPart("r1", { type: "reasoning", text: "" })
+    );
+    messages = appendTextDelta(messages, { messageID: "m1", partID: "r1", delta: "Hmm" });
+    messages = appendTextDelta(messages, { messageID: "m1", partID: "t1", delta: "Hel" });
+    messages = appendTextDelta(messages, { messageID: "m1", partID: "t1", delta: "lo" });
+
+    expect(messages[0]).toMatchObject({ content: "Hello", reasoning: "Hmm" });
+  });
+
+  it("keeps every text part and lets the final text replace the deltas", () => {
+    let messages = appendTextDelta(start, { messageID: "m1", partID: "t1", delta: "draft" });
+    messages = ensureAssistantMessage(
+      messages,
+      "m1",
+      setTextPart("t1", { type: "text", text: "One" })
+    );
+    messages = ensureAssistantMessage(
+      messages,
+      "m1",
+      setTextPart("t2", { type: "text", text: "Two" })
+    );
+
+    expect(messages[0].content).toBe("One\nTwo");
+  });
+
+  it("ignores deltas for unknown parts and messages", () => {
+    expect(appendTextDelta(start, { messageID: "m1", partID: "x", delta: "a" })).toEqual(start);
+    expect(appendTextDelta(start, { messageID: "x", partID: "t1", delta: "a" })).toEqual(start);
+  });
+});
+
+describe("openMessages", () => {
+  const user = { id: "u1", role: "user" as const, content: "Hi" };
+  const reply = { id: "a1", role: "assistant" as const, content: "Work" };
+
+  it("closes every message of a finished chat", () => {
+    expect(openMessages([user, reply], false).some((message) => message.pending)).toBe(false);
+  });
+
+  it("keeps a running chat open", () => {
+    expect(openMessages([user, reply], true).at(-1)).toMatchObject({ id: "a1", pending: true });
+    expect(openMessages([user], true).at(-1)).toMatchObject({ role: "assistant", pending: true });
   });
 });
