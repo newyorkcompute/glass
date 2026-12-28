@@ -137,6 +137,7 @@ import {
   type ChatMessage,
   type ChatView,
 } from "@/lib/chat-state";
+import { shortPaths } from "@/lib/short-paths";
 import {
   ConnectionsDialog,
   type ConnectionsView,
@@ -349,6 +350,7 @@ export function App() {
     hasWorkspace: true,
     name: "glass",
     path: "",
+    directory: "",
     isGitRepo: true,
     branch: "main",
     branches: [],
@@ -1718,7 +1720,7 @@ export function App() {
             </div>
           </aside>
 
-          <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[#f5f0e8] dark:bg-[#17181c]">
+          <main className="@container relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[#f5f0e8] dark:bg-[#17181c]">
             <header
               className="absolute left-0 right-0 top-0 z-10 flex h-14 items-center justify-between px-5"
               style={windowDragStyle}
@@ -1784,10 +1786,12 @@ export function App() {
                     variant="ghost"
                   >
                     <BookmarkPlus className="size-4" />
-                    Save as skill
+                    <span className="@max-lg:sr-only">Save as skill</span>
                   </Button>
                 )}
-                <RuntimeBadge status={runtimeStatus} />
+                <span className="flex @max-xs:hidden">
+                  <RuntimeBadge status={runtimeStatus} />
+                </span>
                 <SpendingButton sessionID={opencodeSessionId} />
                 <Button
                   aria-label="Browser"
@@ -1840,7 +1844,7 @@ export function App() {
                         )}
                       >
                         {message.role === "assistant" ? (
-                          <AssistantMessageParts message={message} />
+                          <AssistantMessageParts directory={workspaceContext.directory} message={message} />
                         ) : (
                           <UserMessageParts message={message} />
                         )}
@@ -1963,6 +1967,7 @@ export function App() {
       />
       <RequestDialog
         browserUrl={browser.url}
+        directory={workspaceContext.directory}
         chatTitle={
           sessions.find((session) => session.id === agentRequests[0]?.sessionID)?.title
         }
@@ -2610,7 +2615,7 @@ function PromptBox({
                 variant="ghost"
               >
                 <PermissionIcon className="size-4" />
-                {permissionLabel}
+                <span className="@max-lg:sr-only">{permissionLabel}</span>
                 <ChevronDown className="size-3" />
               </PromptInputActionMenuTrigger>
               <PromptInputActionMenuContent className="w-72 rounded-2xl border-black/8 bg-[#fffdf9] p-2 shadow-xl dark:border-white/8 dark:bg-[#2a2b2f]">
@@ -2643,7 +2648,7 @@ function PromptBox({
               </PromptInputActionMenuContent>
             </PromptInputActionMenu>
           </PromptInputTools>
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             {modelMenu}
             <PromptSubmitButton chatStatus={chatStatus} input={input} isStreaming={isStreaming} onStop={onStop} />
           </div>
@@ -2656,7 +2661,7 @@ function PromptBox({
           selectWorkspace={selectWorkspace}
           workspaceContext={workspaceContext}
         />
-        {workspaceContext.hasWorkspace && workspaceContext.isGitRepo && (
+        {workspaceContext.hasWorkspace && workspaceContext.branches.length > 0 && (
           <PromptInputActionMenu>
             <PromptInputActionMenuTrigger
               className="h-auto rounded-lg px-1 py-0.5 text-zinc-600 hover:bg-black/5 dark:text-zinc-500 dark:hover:bg-white/6"
@@ -2683,8 +2688,8 @@ function PromptBox({
           </PromptInputActionMenu>
         )}
         <span className="ml-auto flex items-center gap-1.5 text-xs">
-          <Bot className="size-3.5" />
-          {runtimeCopy}
+          <Bot className="size-3.5 shrink-0" />
+          <span className="@max-lg:sr-only">{runtimeCopy}</span>
           <ChevronDown className="size-3" />
         </span>
       </div>
@@ -2889,7 +2894,13 @@ function ThinkingIndicator() {
   );
 }
 
-function AssistantMessageParts({ message }: { message: ChatMessage }) {
+function AssistantMessageParts({
+  directory,
+  message,
+}: {
+  directory: string;
+  message: ChatMessage;
+}) {
   const hasContent = Boolean(message.content);
   const hasReasoning = Boolean(message.reasoning);
   const hasTools = (message.tools?.length ?? 0) > 0;
@@ -2912,7 +2923,14 @@ function AssistantMessageParts({ message }: { message: ChatMessage }) {
           defaultOpen={tool.state === "running" || tool.state === "error"}
           key={tool.id}
         >
-          <ToolHeader label={tool.title || browserToolTitle(tool.name) || tool.name} state={tool.state} />
+          <ToolHeader
+            label={
+              tool.title
+                ? shortPaths(tool.title, directory)
+                : (browserToolTitle(tool.name) ?? tool.name)
+            }
+            state={tool.state}
+          />
           <ToolContent>
             <ToolInput input={tool.input} />
             <ToolOutput

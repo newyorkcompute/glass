@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { buildAnswers, type AgentRequest, type QuestionDraft } from "@/lib/agent-requests";
 import { describeBrowserTool } from "@/lib/browser-tools";
 import { describeConnectedTool } from "@/lib/connections";
+import { shortPaths } from "@/lib/short-paths";
 import { cn } from "@/lib/utils";
 import type { Connection, PermissionReply } from "@/types";
 
@@ -21,6 +22,8 @@ type RequestDialogProps = {
   /** The address of the page in Glass's browser. */
   browserUrl: string;
   connections: Connection[];
+  /** The folder of the open chat. */
+  directory: string;
   request: AgentRequest | undefined;
   chatTitle?: string;
   onPermission: (requestID: string, reply: PermissionReply) => void;
@@ -31,6 +34,7 @@ type RequestDialogProps = {
 export function RequestDialog({
   browserUrl,
   connections,
+  directory,
   request,
   chatTitle,
   onPermission,
@@ -56,6 +60,7 @@ export function RequestDialog({
             browserUrl={browserUrl}
             chatTitle={chatTitle}
             connections={connections}
+            directory={directory}
             key={request.id}
             onReply={(reply) => onPermission(request.id, reply)}
             request={request}
@@ -77,12 +82,14 @@ export function RequestDialog({
 function PermissionRequest({
   browserUrl,
   connections,
+  directory,
   request,
   chatTitle,
   onReply,
 }: {
   browserUrl: string;
   connections: Connection[];
+  directory: string;
   request: Extract<AgentRequest, { kind: "permission" }>;
   chatTitle?: string;
   onReply: (reply: PermissionReply) => void;
@@ -94,7 +101,10 @@ function PermissionRequest({
     ? browserTool.details
     : tool
       ? request.toolInput
-      : request.patterns.join("\n");
+      : request.permission === "edit"
+        ? shortPaths(request.patterns.join("\n"), directory)
+        : // A command is shown exactly as it would run.
+          request.patterns.join("\n");
 
   return (
     <>

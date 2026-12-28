@@ -26,9 +26,9 @@ describe("permissionRulesForMode", () => {
     }
   );
 
-  it("only allows reading, questions and memory by default", () => {
+  it("only allows reading, questions, to-dos and memory by default", () => {
     expect(allowed("default").sort()).toEqual(
-      [...readOnlyPermissions, "question", ...memoryPermissions].sort()
+      [...readOnlyPermissions, "question", "todowrite", ...memoryPermissions].sort()
     );
   });
 

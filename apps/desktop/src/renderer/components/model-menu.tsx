@@ -33,7 +33,7 @@ export function ModelMenu({
     <PromptInputActionMenu onOpenChange={() => setSearch("")}>
       <PromptInputActionMenuTrigger
         aria-label={`Model: ${label}`}
-        className="h-9 w-auto max-w-48 rounded-xl bg-[#f7f2e8] px-3 text-zinc-700 shadow-none hover:bg-[#efe7da] dark:bg-transparent dark:text-zinc-300 dark:hover:bg-white/6"
+        className="h-9 w-auto min-w-0 max-w-48 shrink rounded-xl bg-[#f7f2e8] px-3 text-zinc-700 shadow-none hover:bg-[#efe7da] dark:bg-transparent dark:text-zinc-300 dark:hover:bg-white/6"
         type="button"
         variant="ghost"
       >
