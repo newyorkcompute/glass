@@ -28,6 +28,13 @@
         "command": "npm run test --workspace=desktop"
       }
     },
+    "test:app": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["build"],
+      "options": {
+        "command": "npm run test:app --workspace=desktop"
+      }
+    },
     "typecheck": {
       "executor": "nx:run-commands",
       "options": {
