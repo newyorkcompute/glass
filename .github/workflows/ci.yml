@@ -44,7 +44,7 @@ jobs:
       matrix:
         # Mac runners can queue for a long time, so pull requests check Linux only.
         # Pushes to main and manual runs check both.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-15"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
