@@ -28,6 +28,11 @@ export function fileKind(filePath) {
   return kindByExtension.get(extensionOf(filePath)) ?? "text";
 }
 
+/** Word, Excel and PowerPoint files that Glass can read. Older formats need their own app. */
+export function isModernOffice(filePath) {
+  return ["docx", "xlsx", "pptx"].includes(extensionOf(filePath));
+}
+
 /**
  * Whether it is safe to hand a file the agent wrote to the operating system.
  * Scripts and programs would run rather than open, so only known document
