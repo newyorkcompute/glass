@@ -124,6 +124,7 @@ import { RequestDialog } from "@/components/request-dialog";
 import { removeRequest, updateRequests, type AgentRequest } from "@/lib/agent-requests";
 import {
   appendTextDelta,
+  endedReplyText,
   ensureAssistantMessage,
   findLastPendingAssistantIndex,
   formatRelativeTime,
@@ -715,7 +716,7 @@ export function App() {
                 ? {
                     ...message,
                     pending: false,
-                    content: `I could not get a response from local opencode: ${event.error}`,
+                    content: endedReplyText(message.content, event),
                   }
                 : message
             );
@@ -942,9 +943,7 @@ export function App() {
             ? {
                 ...chatMessage,
                 pending: false,
-                content: `I could not get a response from local opencode: ${getErrorMessage(
-                  error
-                )}`,
+                content: endedReplyText("", { error: getErrorMessage(error) }),
               }
             : chatMessage
         )

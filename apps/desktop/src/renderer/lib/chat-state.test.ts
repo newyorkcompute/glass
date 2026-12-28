@@ -4,6 +4,7 @@ import type { SidebarSession, ToolCallSummary, WorkspaceContext } from "@/types"
 
 import {
   appendTextDelta,
+  endedReplyText,
   openMessages,
   setTextPart,
   ensureAssistantMessage,
@@ -15,6 +16,20 @@ import {
 } from "./chat-state";
 
 const user: ChatMessage = { id: "u1", role: "user", content: "hi" };
+
+describe("endedReplyText", () => {
+  it("keeps what was already written", () => {
+    expect(endedReplyText("Once upon", { error: "Aborted", stopped: true })).toBe("Once upon");
+    expect(endedReplyText("Once upon", { error: "Bad key" })).toBe(
+      "Once upon\n\nI could not get a response: Bad key"
+    );
+  });
+
+  it("says why there is no text", () => {
+    expect(endedReplyText("", { error: "Aborted", stopped: true })).toBe("Stopped.");
+    expect(endedReplyText("", { error: "Bad key" })).toBe("I could not get a response: Bad key");
+  });
+});
 
 describe("ensureAssistantMessage", () => {
   it("fills the empty placeholder instead of adding a second bubble", () => {
