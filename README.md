@@ -81,6 +81,8 @@ key.
 
 ```bash
 npm run build        # production build
+npm test             # unit tests
+npm run test:app     # build, then check that the desktop app opens
 npm run typecheck    # TypeScript check
 npm run check:desktop
 ```

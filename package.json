@@ -15,6 +15,7 @@
     "build": "nx build desktop",
     "build:desktop": "nx build desktop",
     "test": "nx run desktop:test",
+    "test:app": "nx run desktop:test:app",
     "typecheck": "nx run desktop:typecheck",
     "typecheck:desktop": "nx run desktop:typecheck",
     "check:desktop": "nx run desktop:check",
