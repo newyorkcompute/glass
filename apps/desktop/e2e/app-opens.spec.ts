@@ -12,6 +12,8 @@ test("the built app opens and starts opencode", async ({}, testInfo) => {
     page.on("pageerror", (error) => errors.push(error.message));
 
     await expect(page).toHaveTitle("Glass");
+    // Names the settings folder and the keychain entry on the person's computer.
+    expect(await app.evaluate(({ app }) => app.getName())).toBe("Glass");
     await expect(page.getByRole("button", { name: "New chat" }).first()).toBeVisible();
     await expect(page.getByRole("textbox").first()).toBeVisible();
 

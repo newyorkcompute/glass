@@ -4,7 +4,7 @@ export function DataTable({ rows, truncated }: { rows: string[][]; truncated: bo
 
   if (!header) {
     return (
-      <p className="p-6 text-center text-sm text-zinc-500 dark:text-zinc-400">
+      <p className="p-6 text-center text-sm text-muted-foreground">
         There is nothing in this table.
       </p>
     );
@@ -12,12 +12,12 @@ export function DataTable({ rows, truncated }: { rows: string[][]; truncated: bo
 
   return (
     <div>
-      <table className="w-max min-w-full border-collapse text-xs">
-        <thead className="sticky top-0 bg-[#f3eee6] dark:bg-[#1f2025]">
+      <table className="w-max min-w-full border-collapse text-xs tabular-nums">
+        <thead className="sticky top-0 bg-sidebar">
           <tr>
             {header.map((cell, index) => (
               <th
-                className="border-b border-black/8 px-3 py-2 text-left font-medium dark:border-white/8"
+                className="border-b px-3 py-2 text-left font-semibold"
                 key={index}
               >
                 {cell}
@@ -27,7 +27,7 @@ export function DataTable({ rows, truncated }: { rows: string[][]; truncated: bo
         </thead>
         <tbody>
           {body.map((row, rowIndex) => (
-            <tr className="border-b border-black/4 dark:border-white/4" key={rowIndex}>
+            <tr className="border-b" key={rowIndex}>
               {row.map((cell, index) => (
                 <td className="max-w-80 truncate px-3 py-1.5" key={index} title={cell}>
                   {cell}
@@ -38,7 +38,7 @@ export function DataTable({ rows, truncated }: { rows: string[][]; truncated: bo
         </tbody>
       </table>
       {truncated && (
-        <p className="p-6 text-center text-sm text-zinc-500 dark:text-zinc-400">
+        <p className="p-6 text-center text-sm text-muted-foreground">
           Only the first {rows.length.toLocaleString()} rows are shown.
         </p>
       )}

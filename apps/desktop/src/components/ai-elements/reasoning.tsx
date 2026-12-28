@@ -26,7 +26,7 @@ export function Reasoning({
     <ReasoningContext.Provider value={{ isStreaming }}>
       <details
         className={cn(
-          "group w-full overflow-hidden rounded-xl border border-black/8 bg-black/2.5 text-sm dark:border-white/8 dark:bg-white/3",
+          "group/details w-full overflow-hidden rounded-lg border bg-card text-sm",
           className
         )}
         open={open ?? isStreaming}
@@ -52,17 +52,17 @@ export function ReasoningTrigger({
   return (
     <summary
       className={cn(
-        "flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-zinc-600 marker:hidden [&::-webkit-details-marker]:hidden dark:text-zinc-300",
+        "flex cursor-pointer list-none items-center gap-2 min-h-9 px-3 py-1.5 text-muted-foreground marker:hidden [&::-webkit-details-marker]:hidden",
         className
       )}
       {...props}
     >
-      <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
-      <span className="font-medium">
-        {children ?? (isStreaming ? "Thinking..." : "Reasoning")}
+      <ChevronDown className="size-4 transition-transform duration-150 ease-out group-not-open/details:-rotate-90" />
+      <span>
+        {children ?? (isStreaming ? "Thinking…" : "Reasoning")}
       </span>
       {isStreaming && (
-        <span className="ml-auto inline-flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
+        <span className="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground">
           <span className="size-1.5 animate-pulse rounded-full bg-current" />
           live
         </span>
@@ -81,7 +81,7 @@ export function ReasoningContent({
   return (
     <div
       className={cn(
-        "border-t border-black/6 px-3 py-3 text-zinc-600 dark:border-white/6 dark:text-zinc-300",
+        "border-t px-3 py-3 text-muted-foreground",
         className
       )}
       {...props}

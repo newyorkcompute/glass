@@ -110,7 +110,7 @@ export function AutomationsDialog({
             </DialogHeader>
             {automations.length === 0 ? (
               <div className="flex flex-col items-center gap-3 py-8 text-center">
-                <Workflow className="size-10 text-zinc-300 dark:text-zinc-600" />
+                <Workflow className="size-10 text-muted-foreground" strokeWidth={1.25} />
                 <p className="max-w-sm text-sm text-muted-foreground">
                   No automations yet. For example, get a summary of what changed
                   in a project every weekday morning.
@@ -166,7 +166,7 @@ function AutomationRow({
   };
 
   return (
-    <li className="rounded-xl border p-3">
+    <li className="rounded-xl border p-3.5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -233,7 +233,7 @@ function AutomationRow({
         {lastRun ? (
           <Button
             aria-expanded={historyOpen}
-            className="-ml-2 text-muted-foreground"
+            className="-ml-2.5 text-muted-foreground"
             onClick={() => setHistoryOpen((current) => !current)}
             size="sm"
             variant="ghost"

@@ -26,14 +26,14 @@ export function useOfficeFile<T>(bytes: Uint8Array, parse: (bytes: Uint8Array) =
 export function OfficeLoading() {
   return (
     <div className="flex h-full items-center justify-center">
-      <Loader2 className="size-4 animate-spin text-zinc-400" />
+      <Loader2 className="size-4 animate-spin text-muted-foreground" />
     </div>
   );
 }
 
 export function OfficeMessage({ error }: { error?: unknown }) {
   return (
-    <p className="p-6 text-center text-sm text-zinc-500 dark:text-zinc-400" role="status">
+    <p className="p-6 text-center text-sm text-muted-foreground" role="status">
       {error instanceof OfficeSizeLimitError
         ? "This file is too large to preview. Open it in its own app."
         : error

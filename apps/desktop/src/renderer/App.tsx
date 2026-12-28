@@ -13,7 +13,6 @@ import {
   GitBranch,
   Globe,
   Hand,
-  KeyRound,
   ListChecks,
   Loader2,
   Mail,
@@ -22,7 +21,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   PanelRight,
-  Pencil,
   Plug,
   Plus,
   Search,
@@ -30,11 +28,13 @@ import {
   ShieldAlert,
   ShieldCheck,
   Square,
+  SquarePen,
   Sun,
   Trash2,
   Workflow,
   X,
   FolderOpen,
+  FolderPlus,
   Zap,
 } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
@@ -94,9 +94,11 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { MemoryDialog } from "@/components/memory-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
@@ -118,7 +120,9 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import { AutomationsDialog } from "@/components/automations-dialog";
+import { MenuSearch } from "@/components/menu-search";
 import { ModelMenu } from "@/components/model-menu";
+import { useTheme } from "@/lib/use-theme";
 import { useModels } from "@/lib/use-models";
 import { RequestDialog } from "@/components/request-dialog";
 import { removeRequest, updateRequests, type AgentRequest } from "@/lib/agent-requests";
@@ -165,6 +169,7 @@ import type {
   SavedKeys,
   SidebarSession,
   Skill,
+  Theme,
   ToolCallSummary,
   WorkspaceContext,
 } from "@/types";
@@ -175,7 +180,7 @@ const windowDragStyle = { WebkitAppRegion: "drag" } as CSSProperties;
 const windowNoDragStyle = { WebkitAppRegion: "no-drag" } as CSSProperties;
 
 const primaryNavItems = [
-  { icon: Pencil, label: "New chat" },
+  { icon: SquarePen, label: "New chat" },
   { icon: Search, label: "Search" },
   { icon: Plug, label: "Plugins" },
   { icon: BookOpen, label: "Skills" },
@@ -303,36 +308,16 @@ function getStoredPermissionMode(): PermissionMode {
   return "default";
 }
 
-function RuntimeBadge({ status }: { status: RuntimeStatus | null }) {
-  if (!status?.check?.installed) {
-    return <Badge variant="destructive">Missing runtime</Badge>;
-  }
-
-  if (status.running) {
-    return (
-      <Badge className="border border-emerald-700/15 bg-emerald-500/8 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">
-        Running
-      </Badge>
-    );
-  }
-
-  return (
-    <Badge className="border border-black/8 bg-black/4 text-zinc-600 dark:border-white/8 dark:bg-white/6 dark:text-zinc-300">
-      Local
-    </Badge>
-  );
-}
-
 function RuntimeLogs({ logs }: { logs: RuntimeLog[] }) {
   return (
-    <ScrollArea className="h-28 rounded-lg border bg-black/10 dark:bg-black/20">
-      <div className="space-y-1 p-3 font-mono text-[11px] leading-relaxed text-muted-foreground">
+    <ScrollArea className="h-28 rounded-lg bg-muted">
+      <div className="space-y-1 p-3 font-mono text-xs leading-relaxed text-muted-foreground">
         {logs.length === 0 ? (
           <p>No runtime logs yet.</p>
         ) : (
           logs.map((log, index) => (
             <div key={`${log.at}-${index}`} className="whitespace-pre-wrap">
-              <span className="text-muted-foreground/60">[{log.source}]</span>{" "}
+              <span>[{log.source}]</span>{" "}
               {log.message}
             </div>
           ))
@@ -393,13 +378,13 @@ export function App() {
   const [workspacesCollapsed, setWorkspacesCollapsed] = useState(false);
   const [chatsCollapsed, setChatsCollapsed] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const { theme, setTheme, isDark } = useTheme();
   const activeAssistantMessageIdRef = useRef<string | null>(null);
   const clientRequestIdRef = useRef<string | null>(null);
 
   const runtimeCopy = useMemo(() => {
     if (!runtimeStatus) {
-      return "Checking opencode...";
+      return "Checking opencode…";
     }
 
     if (!runtimeStatus.check?.installed) {
@@ -799,9 +784,6 @@ export function App() {
       localStorage.getItem("glass.modelBaseUrl") ??
         providerDefaults[nextProvider].baseUrl
     );
-    setTheme(
-      localStorage.getItem("glass.theme") === "light" ? "light" : "dark"
-    );
     setSidebarCollapsed(localStorage.getItem("glass.sidebarCollapsed") === "true");
     setWorkspacesCollapsed(localStorage.getItem("glass.workspacesCollapsed") === "true");
     setChatsCollapsed(localStorage.getItem("glass.chatsCollapsed") === "true");
@@ -829,11 +811,6 @@ export function App() {
       }
     })();
   }, []);
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
-    document.documentElement.style.colorScheme = theme;
-  }, [theme]);
 
   const startRuntime = async () => {
     setRuntimeStatus(await window.glass.startOpencode());
@@ -1015,6 +992,8 @@ export function App() {
     setChatStatus("ready");
   }, []);
 
+  const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
+
   const deleteSession = useCallback(
     async (sessionId: string) => {
       try {
@@ -1099,11 +1078,15 @@ export function App() {
         return;
       }
 
-      if (mod && event.key === "Backspace") {
+      // In a text box these keys delete text.
+      const typing =
+        event.target instanceof HTMLElement && event.target.matches("input, textarea");
+
+      if (mod && event.key === "Backspace" && !typing) {
         event.preventDefault();
         const sessionId = opencodeSessionIdRef.current;
         if (sessionId) {
-          void deleteSession(sessionId);
+          setDeletingSessionId(sessionId);
         }
         return;
       }
@@ -1116,7 +1099,7 @@ export function App() {
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [abortSession, deleteSession, openView, startNewChat]);
+  }, [abortSession, openView, startNewChat]);
 
   const replyToRequest = (requestID: string, reply: () => Promise<void>) => {
     setAgentRequests((current) => removeRequest(current, requestID));
@@ -1178,14 +1161,6 @@ export function App() {
   const changePlanMode = (nextPlanMode: boolean) => {
     setPlanMode(nextPlanMode);
     localStorage.setItem("glass.planMode", String(nextPlanMode));
-  };
-
-  const toggleTheme = () => {
-    setTheme((current) => {
-      const next = current === "dark" ? "light" : "dark";
-      localStorage.setItem("glass.theme", next);
-      return next;
-    });
   };
 
   const toggleSidebar = () => {
@@ -1305,20 +1280,13 @@ export function App() {
 
   return (
     <TooltipProvider>
-      <div
-        className={cn(
-          theme,
-          "h-screen overflow-hidden text-foreground",
-          theme === "dark" ? "bg-[#0b0b0d]" : "bg-[#f1eee8]"
-        )}
-      >
-        <div className="flex h-full rounded-[18px] border border-black/8 bg-background shadow-[0_18px_60px_-24px_rgba(15,23,42,0.35)] dark:border-white/7 dark:shadow-[0_18px_60px_-24px_rgba(0,0,0,0.7)]">
+      <div className="flex h-screen overflow-hidden bg-background">
           <aside
             className={cn(
-              "flex shrink-0 flex-col bg-[#f3eee6] text-sm transition-[width,border] duration-200 ease-out dark:bg-[#121316]",
+              "flex shrink-0 flex-col bg-sidebar text-sm",
               sidebarCollapsed
-                ? "w-0 overflow-hidden border-r-0"
-                : "w-[280px] border-r border-black/5 dark:border-white/5"
+                ? "invisible w-0 overflow-hidden"
+                : "w-66 border-r"
             )}
           >
             <div
@@ -1334,20 +1302,22 @@ export function App() {
                 {!sidebarCollapsed && (
                   <>
                     <Button
-                      className="text-zinc-500 hover:bg-black/4 hover:text-zinc-900 disabled:opacity-35 disabled:hover:bg-transparent dark:text-zinc-600 dark:hover:bg-white/5 dark:hover:text-zinc-100 dark:disabled:hover:bg-transparent"
+                      className="text-muted-foreground disabled:opacity-35"
                       disabled={!canNavigateBack}
                       onClick={() => void navigateBack()}
                       size="icon-sm"
+                      aria-label="Back"
                       title="Back"
                       variant="ghost"
                     >
                       <ChevronDown className="size-4 rotate-90" />
                     </Button>
                     <Button
-                      className="text-zinc-500 hover:bg-black/4 hover:text-zinc-900 disabled:opacity-35 disabled:hover:bg-transparent dark:text-zinc-600 dark:hover:bg-white/5 dark:hover:text-zinc-100 dark:disabled:hover:bg-transparent"
+                      className="text-muted-foreground disabled:opacity-35"
                       disabled={!canNavigateForward}
                       onClick={() => void navigateForward()}
                       size="icon-sm"
+                      aria-label="Forward"
                       title="Forward"
                       variant="ghost"
                     >
@@ -1357,7 +1327,7 @@ export function App() {
                 )}
                 <Button
                   aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-                  className="text-zinc-500 hover:bg-black/4 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-white/5 dark:hover:text-zinc-100"
+                  className="text-muted-foreground"
                   onClick={toggleSidebar}
                   size="icon-sm"
                   title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
@@ -1372,23 +1342,13 @@ export function App() {
               </div>
             </div>
 
-            <nav className={cn("space-y-0 pt-2", sidebarCollapsed ? "px-2.5" : "px-4")}>
-              {primaryNavItems.map((item, index) => (
-                <div
-                  className={cn(
-                    "pb-0",
-                    index === primaryNavItems.length - 1 &&
-                      "mb-1.5 border-b border-black/6 pb-2 dark:border-white/4"
-                  )}
-                  key={item.label}
-                >
+            <nav className="space-y-px px-2.5 pt-1">
+              {primaryNavItems.map((item) => (
                   <button
-                    aria-label={item.label}
+                    key={item.label}
                     className={cn(
-                      "flex w-full cursor-pointer items-center rounded-xl text-[15px] font-medium text-zinc-700 transition hover:bg-black/4 hover:text-zinc-950 dark:text-zinc-100 dark:hover:bg-white/4",
-                      sidebarCollapsed
-                        ? "justify-center px-0 py-2.5"
-                        : "gap-3 px-3 py-2.5 text-left"
+                      "flex w-full cursor-pointer items-center rounded-lg font-medium hover:bg-hover",
+                      "gap-2.5 px-2.5 py-2 text-left"
                     )}
                     onClick={() => {
                       if (item.label === "New chat") {
@@ -1405,22 +1365,20 @@ export function App() {
                         setMemoryOpen(true);
                       }
                     }}
-                    title={sidebarCollapsed ? item.label : undefined}
                     type="button"
                   >
-                    <item.icon className="size-[18px] text-zinc-500 dark:text-zinc-300/90" />
-                    {!sidebarCollapsed && item.label}
+                    <item.icon className="size-4 text-muted-foreground" />
+                    {item.label}
                   </button>
-                </div>
               ))}
             </nav>
 
             {!sidebarCollapsed && (
               <>
-                <div className="mt-6 min-h-0 flex-1 overflow-y-auto px-4">
+                <div className="mt-5 min-h-0 flex-1 overflow-y-auto px-2.5">
                   <div className="space-y-6 pb-4">
                     <section>
-                      <div className="mb-2 flex items-center justify-between px-1 text-[13px] font-medium tracking-[0.01em] text-zinc-500/90 dark:text-zinc-500/80">
+                      <div className="mb-1 flex h-6 items-center justify-between pr-1 pl-2.5 text-xs font-medium text-muted-foreground">
                         <button
                           aria-expanded={!workspacesCollapsed}
                           className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 text-left"
@@ -1437,20 +1395,21 @@ export function App() {
                         </button>
                         <button
                           aria-label="Add workspace folder"
-                          className="cursor-pointer rounded-md p-1 text-zinc-400 transition hover:bg-black/4 hover:text-zinc-700 dark:text-zinc-500/90 dark:hover:bg-white/4 dark:hover:text-zinc-200"
+                          className="grid size-6 cursor-pointer place-items-center rounded-md hover:bg-hover hover:text-foreground"
+                          title="Add workspace folder"
                           onClick={() => void chooseWorkspace()}
                           type="button"
                         >
-                          <Pencil className="size-3.5" />
+                          <FolderPlus className="size-4" />
                         </button>
                       </div>
                       {!workspacesCollapsed && (
-                        <div className="space-y-1.5">
+                        <div className="space-y-1">
                           {projectSessionGroups.map((group) => (
                             <SidebarProjectGroup
                               activeSessionId={opencodeSessionId}
                               collapsed={collapsedProjects.has(group.key)}
-                              deleteSession={deleteSession}
+                              deleteSession={setDeletingSessionId}
                               isActiveProject={
                                 workspaceContext.path === group.workspacePath
                               }
@@ -1471,7 +1430,7 @@ export function App() {
                     <SidebarSessionGroup
                       activeSessionId={opencodeSessionId}
                       collapsed={chatsCollapsed}
-                      deleteSession={deleteSession}
+                      deleteSession={setDeletingSessionId}
                       isStreaming={isStreaming}
                       loadSession={loadSession}
                       renameSession={renameSession}
@@ -1488,7 +1447,7 @@ export function App() {
 
             <div
               className={cn(
-                "mt-auto border-t border-black/6 p-3 dark:border-white/4",
+                "mt-auto border-t p-2.5",
                 sidebarCollapsed && "hidden"
               )}
             >
@@ -1501,53 +1460,45 @@ export function App() {
                 <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
                   <DialogTrigger asChild>
                     <Button
-                      className={cn(
-                        "font-medium dark:text-zinc-100 dark:hover:bg-white/4",
-                        sidebarCollapsed
-                          ? "size-11 justify-center rounded-xl px-0"
-                          : "h-11 w-full justify-start gap-2 rounded-xl"
-                      )}
-                      title={sidebarCollapsed ? "Settings" : undefined}
+                      className="h-9 w-full justify-start gap-2.5 px-2.5"
                       variant="ghost"
                     >
-                      <Settings className="size-4" />
-                      {!sidebarCollapsed && "Settings"}
+                      <Settings className="size-4 text-muted-foreground" />
+                      Settings
                     </Button>
                   </DialogTrigger>
-                <DialogContent className="max-h-[82vh] overflow-y-auto p-5 sm:max-w-xl">
+                <DialogContent className="max-h-[82vh] overflow-y-auto sm:max-w-xl">
                   <DialogHeader>
                     <DialogTitle>Settings</DialogTitle>
                     <DialogDescription>
-                      Configure Glass appearance, AI provider, and permissions. API keys are encrypted via your system keychain.
+                      API keys are encrypted with your system keychain and stay on this computer.
                     </DialogDescription>
                   </DialogHeader>
                   <div className="space-y-6 py-2">
                     <section className="space-y-3">
-                      <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">Appearance</h3>
+                      <h3 className="font-semibold">Appearance</h3>
                       <div className="flex items-center justify-between">
-                        <Label>Theme</Label>
+                        <Label htmlFor="theme">Theme</Label>
                         <Select
-                          onValueChange={(value) => {
-                            setTheme(value as "dark" | "light");
-                            localStorage.setItem("glass.theme", value);
-                          }}
+                          onValueChange={(value) => setTheme(value as Theme)}
                           value={theme}
                         >
-                          <SelectTrigger className="h-9 w-32">
+                          <SelectTrigger className="w-44" id="theme">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="dark">Dark</SelectItem>
+                            <SelectItem value="system">Match system</SelectItem>
                             <SelectItem value="light">Light</SelectItem>
+                            <SelectItem value="dark">Dark</SelectItem>
                           </SelectContent>
                         </Select>
                       </div>
                     </section>
 
-                    <div className="border-t border-black/6 dark:border-white/6" />
+                    <div className="border-t" />
 
                     <section className="space-y-3">
-                      <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">AI Provider</h3>
+                      <h3 className="font-semibold">AI provider</h3>
                       <div className="space-y-2">
                         <Label htmlFor="provider">Model provider</Label>
                         <Select
@@ -1556,7 +1507,7 @@ export function App() {
                           }
                           value={provider}
                         >
-                          <SelectTrigger className="h-10 w-full">
+                          <SelectTrigger className="w-full" id="provider">
                             <SelectValue placeholder="Choose provider" />
                           </SelectTrigger>
                           <SelectContent>
@@ -1587,6 +1538,7 @@ export function App() {
                         />
                         {savedKeys[provider] && (
                           <Button
+                            className="-ml-2.5"
                             onClick={() => void saveApiKey("")}
                             size="sm"
                             variant="ghost"
@@ -1643,20 +1595,20 @@ export function App() {
                       )}
                     </section>
 
-                    <div className="border-t border-black/6 dark:border-white/6" />
+                    <div className="border-t" />
 
                     <section className="space-y-3">
-                      <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">Permissions</h3>
+                      <h3 className="font-semibold">Permissions</h3>
                       <div className="flex items-center justify-between">
                         <div>
-                          <Label>Default permission mode</Label>
-                          <p className="text-xs text-muted-foreground">Controls how tool calls are approved</p>
+                          <Label htmlFor="permission-mode">Default permission mode</Label>
+                          <p className="mt-1.5 text-xs text-muted-foreground">When Glass asks before it acts</p>
                         </div>
                         <Select
                           onValueChange={(value) => changePermissionMode(value as PermissionMode)}
                           value={permissionMode}
                         >
-                          <SelectTrigger className="h-9 w-40">
+                          <SelectTrigger className="w-44" id="permission-mode">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -1672,45 +1624,28 @@ export function App() {
                       </div>
                       <div className="flex items-center justify-between">
                         <div>
-                          <Label>Plan mode</Label>
-                          <p className="text-xs text-muted-foreground">Use planning agent instead of build agent</p>
+                          <Label htmlFor="plan-mode">Plan mode</Label>
+                          <p className="mt-1.5 text-xs text-muted-foreground">Glass plans the work and changes nothing</p>
                         </div>
-                        <button
-                          className={cn(
-                            "flex h-6 w-10 items-center rounded-full border p-0.5 transition-colors",
-                            planMode
-                              ? "border-zinc-900 bg-zinc-900 dark:border-zinc-100 dark:bg-zinc-100"
-                              : "border-zinc-300 bg-zinc-200 dark:border-white/10 dark:bg-white/10"
-                          )}
-                          onClick={() => changePlanMode(!planMode)}
-                          type="button"
-                        >
-                          <span
-                            className={cn(
-                              "size-5 rounded-full bg-white transition-transform dark:bg-zinc-950",
-                              planMode && "translate-x-4"
-                            )}
-                          />
-                        </button>
+                        <Switch checked={planMode} id="plan-mode" onCheckedChange={changePlanMode} />
                       </div>
                     </section>
 
-                    <div className="border-t border-black/6 dark:border-white/6" />
+                    <div className="border-t" />
 
                     <section className="space-y-3">
-                      <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">Runtime</h3>
-                      <div className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
-                        Binary:{" "}
+                      <h3 className="font-semibold">Runtime</h3>
+                      <div className="rounded-lg bg-muted p-3 text-xs break-words text-muted-foreground">
+                        Runs from{" "}
                         <span className="font-mono">
-                          {runtimeStatus?.check?.path ?? "checking"}
+                          {runtimeStatus?.check?.path ?? "…"}
                         </span>
                       </div>
                       <RuntimeLogs logs={runtimeStatus?.logs ?? []} />
                     </section>
                   </div>
-                  <DialogFooter className="mx-0 mb-0 rounded-none border-0 bg-transparent p-0 sm:justify-end">
+                  <DialogFooter>
                     <Button onClick={() => void saveSettings()}>
-                      <KeyRound className="size-4" />
                       Save settings
                     </Button>
                   </DialogFooter>
@@ -1720,9 +1655,9 @@ export function App() {
             </div>
           </aside>
 
-          <main className="@container relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[#f5f0e8] dark:bg-[#17181c]">
+          <main className="@container relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
             <header
-              className="absolute left-0 right-0 top-0 z-10 flex h-14 items-center justify-between px-5"
+              className="absolute left-0 right-0 top-0 z-10 flex h-14 items-center justify-between bg-background px-3"
               style={windowDragStyle}
             >
               <div
@@ -1736,7 +1671,7 @@ export function App() {
                   <>
                     <Button
                       aria-label="Expand sidebar"
-                      className="text-zinc-500 hover:bg-black/4 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-white/5 dark:hover:text-zinc-100"
+                      className="text-muted-foreground"
                       onClick={toggleSidebar}
                       size="icon-sm"
                       title="Expand sidebar"
@@ -1745,41 +1680,44 @@ export function App() {
                       <PanelLeftOpen className="size-4" />
                     </Button>
                     <Button
-                      className="text-zinc-500 hover:bg-black/4 hover:text-zinc-900 disabled:opacity-35 disabled:hover:bg-transparent dark:text-zinc-600 dark:hover:bg-white/5 dark:hover:text-zinc-100 dark:disabled:hover:bg-transparent"
+                      className="text-muted-foreground disabled:opacity-35"
                       disabled={!canNavigateBack}
                       onClick={() => void navigateBack()}
                       size="icon-sm"
+                      aria-label="Back"
                       title="Back"
                       variant="ghost"
                     >
                       <ChevronDown className="size-4 rotate-90" />
                     </Button>
                     <Button
-                      className="text-zinc-500 hover:bg-black/4 hover:text-zinc-900 disabled:opacity-35 disabled:hover:bg-transparent dark:text-zinc-600 dark:hover:bg-white/5 dark:hover:text-zinc-100 dark:disabled:hover:bg-transparent"
+                      className="text-muted-foreground disabled:opacity-35"
                       disabled={!canNavigateForward}
                       onClick={() => void navigateForward()}
                       size="icon-sm"
+                      aria-label="Forward"
                       title="Forward"
                       variant="ghost"
                     >
                       <ChevronDown className="size-4 -rotate-90" />
                     </Button>
                     <Button
-                      className="text-zinc-500 hover:bg-black/4 hover:text-zinc-900 dark:text-zinc-600 dark:hover:bg-white/5 dark:hover:text-zinc-100"
+                      className="text-muted-foreground"
                       onClick={() => startNewChat()}
                       size="icon-sm"
+                      aria-label="New chat"
                       title="New chat"
                       variant="ghost"
                     >
-                      <Pencil className="size-4" />
+                      <SquarePen className="size-4" />
                     </Button>
                   </>
                 )}
               </div>
-              <div className="flex items-center gap-2" style={windowNoDragStyle}>
+              <div className="flex items-center gap-1" style={windowNoDragStyle}>
                 {canSaveAsSkill && (
                   <Button
-                    className="text-zinc-600 dark:text-zinc-300"
+                    className="text-muted-foreground"
                     onClick={() => void saveChatAsSkill()}
                     size="sm"
                     title="Turn this chat into steps you can reuse"
@@ -1789,14 +1727,14 @@ export function App() {
                     <span className="@max-lg:sr-only">Save as skill</span>
                   </Button>
                 )}
-                <span className="flex @max-xs:hidden">
-                  <RuntimeBadge status={runtimeStatus} />
-                </span>
+                {runtimeStatus && !runtimeStatus.check?.installed && (
+                  <Badge variant="destructive">Missing runtime</Badge>
+                )}
                 <SpendingButton sessionID={opencodeSessionId} />
                 <Button
                   aria-label="Browser"
                   aria-pressed={sidePanel === "browser"}
-                  className="text-zinc-600 dark:text-zinc-300"
+                  className="text-muted-foreground"
                   onClick={() => setSidePanel(sidePanel === "browser" ? null : "browser")}
                   size="icon-sm"
                   title="Browser"
@@ -1808,7 +1746,7 @@ export function App() {
                   <Button
                     aria-label="Files"
                     aria-pressed={workOpen}
-                    className="text-zinc-600 dark:text-zinc-300"
+                    className="text-muted-foreground"
                     onClick={() => setSidePanel(workOpen ? null : "files")}
                     size="sm"
                     title="Files from this chat"
@@ -1820,10 +1758,9 @@ export function App() {
                 )}
                 {!runtimeStatus?.running && (
                   <Button
-                    className="border border-black/6 bg-[#ebe5da] text-zinc-700 hover:bg-[#e4ddcf] dark:border-white/8 dark:bg-white/6 dark:text-zinc-100 dark:hover:bg-white/10"
                     onClick={startRuntime}
                     size="sm"
-                    variant="secondary"
+                    variant="outline"
                   >
                     <Zap className="size-4" />
                     Start
@@ -1871,7 +1808,7 @@ export function App() {
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center px-6 pt-14">
                 <div className="w-full max-w-[730px]">
-                  <h1 className="mb-10 text-center text-3xl font-medium tracking-tight text-zinc-900 dark:text-zinc-100">
+                  <h1 className="mb-8 text-center text-3xl leading-tight font-semibold tracking-[-0.02em]">
                     What should Glass help with today?
                   </h1>
                   {undoneNotice && <div className="mb-3">{undoneNotice}</div>}
@@ -1902,7 +1839,7 @@ export function App() {
             )}
 
             {(messages.length > 0 || loadingView) && (
-              <div className="mx-auto grid w-full max-w-3xl gap-2 px-6 pb-6">
+              <div className="mx-auto grid w-full max-w-3xl gap-2 px-6 pb-5">
                 {undoneNotice}
                 <PromptBox
                   chatStatus={chatStatus}
@@ -1940,13 +1877,12 @@ export function App() {
               work={work}
             />
           )}
-        </div>
       </div>
       <CommandPalette
         abortSession={abortSession}
         canNavigateBack={canNavigateBack}
         canNavigateForward={canNavigateForward}
-        deleteSession={deleteSession}
+        deleteSession={setDeletingSessionId}
         isStreaming={isStreaming}
         loadSession={loadSession}
         navigateBack={navigateBack}
@@ -1957,13 +1893,18 @@ export function App() {
         sessions={sessions}
         sidebarCollapsed={sidebarCollapsed}
         startNewChat={startNewChat}
-        theme={theme}
+        isDark={isDark}
+        setTheme={setTheme}
         toggleSidebar={toggleSidebar}
-        toggleTheme={toggleTheme}
         setMemoryOpen={setMemoryOpen}
         setSettingsOpen={setSettingsOpen}
         saveChatAsSkill={canSaveAsSkill ? saveChatAsSkill : undefined}
         setSkillsOpen={setSkillsOpen}
+      />
+      <DeleteChatDialog
+        onClose={() => setDeletingSessionId(null)}
+        onDelete={deleteSession}
+        session={sessions.find((session) => session.id === deletingSessionId)}
       />
       <RequestDialog
         browserUrl={browser.url}
@@ -2013,10 +1954,49 @@ export function App() {
         position={sidePanel === "browser" ? "bottom-left" : "bottom-right"}
         theme={theme}
         toastOptions={{
-          className: "rounded-xl text-sm",
+          className:
+            "rounded-xl! border-transparent! bg-popover! font-sans text-sm! text-popover-foreground! shadow-floating!",
         }}
       />
     </TooltipProvider>
+  );
+}
+
+function DeleteChatDialog({
+  onClose,
+  onDelete,
+  session,
+}: {
+  onClose: () => void;
+  onDelete: (sessionId: string) => Promise<void>;
+  session: SidebarSession | undefined;
+}) {
+  return (
+    <Dialog onOpenChange={(open) => !open && onClose()} open={Boolean(session)}>
+      <DialogContent onEscapeKeyDown={(event) => event.stopPropagation()} showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>Delete this chat?</DialogTitle>
+          <DialogDescription>
+            “{session?.title || "Untitled chat"}” will be gone for good. Files it made stay where
+            they are.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button onClick={onClose} variant="outline">
+            Cancel
+          </Button>
+          <Button
+            onClick={() => {
+              if (session) void onDelete(session.id);
+              onClose();
+            }}
+            variant="destructive"
+          >
+            Delete chat
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -2029,7 +2009,7 @@ function SidebarSessionRow({
   session,
 }: {
   active: boolean;
-  deleteSession: (sessionId: string) => Promise<void>;
+  deleteSession: (sessionId: string) => void;
   isStreaming: boolean;
   loadSession: (session: SidebarSession) => Promise<void>;
   renameSession: (sessionId: string, title: string) => Promise<void>;
@@ -2058,14 +2038,15 @@ function SidebarSessionRow({
     return (
       <div
         className={cn(
-          "flex w-full items-center rounded-2xl px-4 py-2",
+          "flex w-full items-center rounded-lg px-2.5 py-1.5 ring-2 ring-ring",
           active
-            ? "bg-black/6 dark:bg-[#2a2c31]"
-            : "bg-black/4 dark:bg-white/3"
+            ? "bg-selected"
+            : "bg-muted"
         )}
       >
         <input
-          className="min-w-0 flex-1 bg-transparent font-medium text-zinc-900 outline-none dark:text-zinc-100"
+          aria-label="Chat name"
+          className="min-w-0 flex-1 bg-transparent text-foreground outline-none"
           onBlur={commitRename}
           onChange={(event) => setEditValue(event.target.value)}
           onKeyDown={(event) => {
@@ -2079,47 +2060,50 @@ function SidebarSessionRow({
     );
   }
 
+  const title = session.title || "Untitled chat";
+  const working = active && isStreaming;
+
   return (
     <div
       className={cn(
-        "group flex w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-4 py-2 text-left transition",
-        active
-          ? "bg-black/6 text-zinc-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] dark:bg-[#2a2c31] dark:text-zinc-100 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
-          : "text-zinc-700 hover:bg-black/4 dark:text-zinc-200 dark:hover:bg-white/3"
+        "group relative flex w-full items-center rounded-lg",
+        active ? "bg-selected" : "hover:bg-hover"
       )}
-      onClick={() => void loadSession(session)}
-      onDoubleClick={() => {
-        setEditValue(session.title);
-        setEditing(true);
-      }}
-      role="button"
-      tabIndex={0}
     >
-      <span className="min-w-0 truncate font-medium">
-        {session.title || "Untitled chat"}
-      </span>
-      <span className="relative shrink-0">
-        {active && isStreaming ? (
-          <Loader2 className="size-3.5 animate-spin text-zinc-400 dark:text-zinc-500" />
+      <button
+        aria-current={active || undefined}
+        className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left"
+        onClick={() => void loadSession(session)}
+        onDoubleClick={() => {
+          setEditValue(session.title);
+          setEditing(true);
+        }}
+        title={title}
+        type="button"
+      >
+        <span className="min-w-0 truncate">{title}</span>
+        {working ? (
+          <Loader2
+            aria-label="Working"
+            className="size-3.5 shrink-0 animate-spin text-muted-foreground"
+          />
         ) : (
-          <>
-            <span className="text-xs text-zinc-400 transition-opacity group-hover:opacity-0 dark:text-zinc-500/90">
-              {formatRelativeTime(session.updatedAt)}
-            </span>
-            <button
-              className="absolute inset-0 flex items-center justify-end rounded-md text-zinc-400 opacity-0 transition-opacity hover:text-red-600 group-hover:opacity-100 dark:text-zinc-500/90 dark:hover:text-red-400"
-              onClick={(event) => {
-                event.stopPropagation();
-                void deleteSession(session.id);
-              }}
-              title="Delete chat"
-              type="button"
-            >
-              <Trash2 className="size-3.5" />
-            </button>
-          </>
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums group-focus-within:opacity-0 group-hover:opacity-0">
+            {formatRelativeTime(session.updatedAt)}
+          </span>
         )}
-      </span>
+      </button>
+      {!working && (
+        <button
+          aria-label={`Delete ${title}`}
+          className="absolute right-1 grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:text-destructive"
+          onClick={() => deleteSession(session.id)}
+          title="Delete chat"
+          type="button"
+        >
+          <Trash2 className="size-3.5" />
+        </button>
+      )}
     </div>
   );
 }
@@ -2137,7 +2121,7 @@ function SidebarSessionGroup({
 }: {
   activeSessionId: string | null;
   collapsed: boolean;
-  deleteSession: (sessionId: string) => Promise<void>;
+  deleteSession: (sessionId: string) => void;
   isStreaming: boolean;
   loadSession: (session: SidebarSession) => Promise<void>;
   renameSession: (sessionId: string, title: string) => Promise<void>;
@@ -2147,7 +2131,7 @@ function SidebarSessionGroup({
 }) {
   return (
     <section>
-      <div className="mb-1.5 flex items-center justify-between px-1 text-[13px] font-medium tracking-[0.01em] text-zinc-500/90 dark:text-zinc-500/80">
+      <div className="mb-1 flex h-6 items-center justify-between pr-1 pl-2.5 text-xs font-medium text-muted-foreground">
         <button
           aria-expanded={!collapsed}
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 text-left"
@@ -2164,9 +2148,9 @@ function SidebarSessionGroup({
         </button>
       </div>
       {!collapsed && (
-        <div className="space-y-1">
+        <div className="space-y-px">
           {sessions.length === 0 ? (
-            <div className="px-3 py-3 text-zinc-500 dark:text-zinc-500/90">
+            <div className="px-2.5 py-1.5 text-muted-foreground">
               No chats yet
             </div>
           ) : (
@@ -2203,7 +2187,7 @@ function SidebarProjectGroup({
 }: {
   activeSessionId: string | null;
   collapsed: boolean;
-  deleteSession: (sessionId: string) => Promise<void>;
+  deleteSession: (sessionId: string) => void;
   isActiveProject: boolean;
   isStreaming: boolean;
   loadSession: (session: SidebarSession) => Promise<void>;
@@ -2221,29 +2205,30 @@ function SidebarProjectGroup({
     <section className="space-y-0.5">
       <button
         className={cn(
-          "flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-1.5 text-left transition hover:bg-black/4 dark:hover:bg-white/4",
+          "flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left hover:bg-hover",
           isActiveProject
-            ? "text-zinc-800 dark:text-zinc-100"
-            : "text-zinc-600 dark:text-zinc-300"
+            ? "text-foreground"
+            : "text-muted-foreground"
         )}
+        aria-expanded={!collapsed}
         onClick={toggleCollapsed}
         title={workspacePath}
         type="button"
       >
         {collapsed
-          ? <Folder className="size-4 shrink-0 text-zinc-400 dark:text-zinc-400/90" />
-          : <FolderOpen className="size-4 shrink-0 text-zinc-400 dark:text-zinc-400/90" />
+          ? <Folder className="size-4 shrink-0 text-muted-foreground" />
+          : <FolderOpen className="size-4 shrink-0 text-muted-foreground" />
         }
-        <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{title}</span>
+        <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
         <ChevronDown
           className={cn(
-            "size-3.5 shrink-0 text-zinc-400 transition-transform dark:text-zinc-500/90",
+            "size-3.5 shrink-0 text-muted-foreground transition-transform",
             collapsed && "-rotate-90"
           )}
         />
       </button>
       {!collapsed && (
-        <div className="space-y-0.5 pl-7">
+        <div className="space-y-px pl-6.5">
           {sessions.map((session) => (
             <SidebarSessionRow
               active={session.id === activeSessionId}
@@ -2276,9 +2261,9 @@ function CommandPalette({
   sessions,
   sidebarCollapsed,
   startNewChat,
-  theme,
+  isDark,
+  setTheme,
   toggleSidebar,
-  toggleTheme,
   saveChatAsSkill,
   setMemoryOpen,
   setSettingsOpen,
@@ -2287,7 +2272,7 @@ function CommandPalette({
   abortSession: () => Promise<void>;
   canNavigateBack: boolean;
   canNavigateForward: boolean;
-  deleteSession: (sessionId: string) => Promise<void>;
+  deleteSession: (sessionId: string) => void;
   isStreaming: boolean;
   loadSession: (session: SidebarSession) => Promise<void>;
   navigateBack: () => Promise<void>;
@@ -2298,9 +2283,9 @@ function CommandPalette({
   sessions: SidebarSession[];
   sidebarCollapsed: boolean;
   startNewChat: () => void;
-  theme: "dark" | "light";
+  isDark: boolean;
+  setTheme: (theme: Theme) => void;
   toggleSidebar: () => void;
-  toggleTheme: () => void;
   saveChatAsSkill?: () => Promise<void>;
   setMemoryOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
@@ -2309,17 +2294,17 @@ function CommandPalette({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="top-[28%] max-w-lg translate-y-0 overflow-hidden rounded-2xl p-0 sm:max-w-lg"
+        className="top-[18%] translate-y-0 overflow-hidden p-0 sm:max-w-lg"
         showCloseButton={false}
       >
         <DialogHeader className="sr-only">
-          <DialogTitle>Command Palette</DialogTitle>
-          <DialogDescription>Search for a command to run...</DialogDescription>
+          <DialogTitle>Search</DialogTitle>
+          <DialogDescription>Search chats and commands</DialogDescription>
         </DialogHeader>
-        <Command className="rounded-2xl">
-          <CommandInput placeholder="Type a command or search..." />
+        <Command>
+          <CommandInput placeholder="Search chats and commands" />
           <CommandList>
-            <CommandEmpty>No results found.</CommandEmpty>
+            <CommandEmpty>Nothing matches your search.</CommandEmpty>
             <CommandGroup heading="Chat">
               <CommandItem
                 onSelect={() => {
@@ -2425,15 +2410,15 @@ function CommandPalette({
               <CommandItem
                 onSelect={() => {
                   onOpenChange(false);
-                  toggleTheme();
+                  setTheme(isDark ? "light" : "dark");
                 }}
               >
-                {theme === "dark" ? (
+                {isDark ? (
                   <Sun className="size-4" />
                 ) : (
                   <Moon className="size-4" />
                 )}
-                {theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+                {isDark ? "Switch to light mode" : "Switch to dark mode"}
               </CommandItem>
             </CommandGroup>
             {opencodeSessionId && (
@@ -2452,7 +2437,7 @@ function CommandPalette({
                 <CommandItem
                   onSelect={() => {
                     onOpenChange(false);
-                    void deleteSession(opencodeSessionId);
+                    deleteSession(opencodeSessionId);
                   }}
                 >
                   <Trash2 className="size-4" />
@@ -2530,40 +2515,39 @@ function PromptBox({
   const skillMenu = useSkillMenu({ input, setInput, skills });
 
   return (
-    <div className="overflow-hidden rounded-[28px] border border-black/6 bg-[#fffdf9] shadow-[0_16px_40px_-28px_rgba(15,23,42,0.16)] dark:border-white/5 dark:bg-[#1d1f23] dark:shadow-none">
+    <div className="@container overflow-hidden rounded-2xl border border-transparent bg-card shadow-raised transition-shadow duration-150 ease-out focus-within:shadow-raised-hover">
       <PromptInput
         accept="image/*,.csv,.json,.md,.pdf,.txt"
-        className="rounded-none border-0 bg-transparent shadow-none"
+        className="[&_[data-slot=input-group]]:rounded-none [&_[data-slot=input-group]]:border-0 [&_[data-slot=input-group]]:ring-0!"
         multiple
         onSubmit={submitPrompt}
       >
         <SkillMenu menu={skillMenu} />
         <PromptInputTextarea
-          className="min-h-16 bg-transparent px-5 py-3 text-base placeholder:text-zinc-400 dark:placeholder:text-zinc-500"
+          className="min-h-18 px-4 pt-3.5 pb-1 text-[0.9375rem] leading-normal"
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={skillMenu.onKeyDown}
           placeholder="Ask Glass anything. Type / to use a skill"
           value={input}
         />
         <PromptAttachments />
-        <PromptInputFooter className="bg-transparent px-4 py-2.5">
-          <PromptInputTools className="gap-2">
+        <PromptInputFooter className="px-2.5 pt-1 pb-2.5">
+          <PromptInputTools className="gap-0.5">
             <PromptInputActionMenu>
               <PromptInputActionMenuTrigger
-                className="text-zinc-500 hover:bg-black/5 dark:text-zinc-400 dark:hover:bg-white/6"
+                aria-label="Add files and options"
+                className="text-muted-foreground"
                 type="button"
                 variant="ghost"
               >
                 <Plus className="size-4" />
               </PromptInputActionMenuTrigger>
-              <PromptInputActionMenuContent className="w-64 rounded-2xl border-black/8 bg-[#fffdf9] p-2 shadow-xl dark:border-white/8 dark:bg-[#2a2b2f]">
+              <PromptInputActionMenuContent className="w-64">
                 <PromptInputActionAddAttachments
-                  className="gap-3 rounded-xl px-3 py-2.5 text-sm"
                   label="Add photos & files"
                 />
-                <div className="my-1 border-t border-black/6 dark:border-white/8" />
+                <DropdownMenuSeparator />
                 <PromptInputActionMenuItem
-                  className="gap-3 rounded-xl px-3 py-2.5 text-sm"
                   onSelect={(event) => {
                     event.preventDefault();
                     setPlanMode(!planMode);
@@ -2571,24 +2555,9 @@ function PromptBox({
                 >
                   <ListChecks className="size-4" />
                   <span className="flex-1">Plan mode</span>
-                  <span
-                    className={cn(
-                      "flex h-5 w-9 items-center rounded-full border p-0.5 transition-colors",
-                      planMode
-                        ? "border-zinc-900 bg-zinc-900 dark:border-zinc-100 dark:bg-zinc-100"
-                        : "border-zinc-300 bg-zinc-200 dark:border-white/10 dark:bg-white/10"
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "size-4 rounded-full bg-white transition-transform dark:bg-zinc-950",
-                        planMode && "translate-x-4"
-                      )}
-                    />
-                  </span>
+                  <Switch aria-hidden checked={planMode} className="pointer-events-none" tabIndex={-1} />
                 </PromptInputActionMenuItem>
                 <PromptInputActionMenuItem
-                  className="gap-3 rounded-xl px-3 py-2.5 text-sm"
                   onSelect={openPlugins}
                 >
                   <Blocks className="size-4" />
@@ -2599,8 +2568,10 @@ function PromptBox({
             </PromptInputActionMenu>
             {planMode && (
               <PromptInputButton
-                className="bg-[#ece5d8] text-zinc-900 hover:bg-[#e5dccb] dark:bg-white/8 dark:text-zinc-100 dark:hover:bg-white/10"
+                aria-label="Turn plan mode off"
+                className="bg-selected"
                 onClick={() => setPlanMode(false)}
+                title="Turn plan mode off"
                 type="button"
                 variant="ghost"
               >
@@ -2610,22 +2581,22 @@ function PromptBox({
             )}
             <PromptInputActionMenu>
               <PromptInputActionMenuTrigger
-                className="text-zinc-700 hover:bg-black/5 dark:text-zinc-300 dark:hover:bg-white/6"
+                className="text-muted-foreground"
                 type="button"
                 variant="ghost"
               >
                 <PermissionIcon className="size-4" />
-                <span className="@max-lg:sr-only">{permissionLabel}</span>
-                <ChevronDown className="size-3" />
+                <span className="@max-md:sr-only">{permissionLabel}</span>
+                <ChevronDown className="size-3 @max-xs:hidden" />
               </PromptInputActionMenuTrigger>
-              <PromptInputActionMenuContent className="w-72 rounded-2xl border-black/8 bg-[#fffdf9] p-2 shadow-xl dark:border-white/8 dark:bg-[#2a2b2f]">
+              <PromptInputActionMenuContent className="w-72">
                 {(Object.keys(permissionOptions) as PermissionMode[]).map(
                   (option) => {
                     const OptionIcon = permissionOptions[option].icon;
 
                     return (
                     <PromptInputActionMenuItem
-                      className="items-start gap-3 rounded-xl px-3 py-2.5 text-sm"
+                      className="items-start"
                       key={option}
                       onSelect={() => setPermissionMode(option)}
                     >
@@ -2634,12 +2605,12 @@ function PromptBox({
                         <span className="block font-medium">
                           {permissionOptions[option].label}
                         </span>
-                        <span className="block text-xs text-zinc-500 dark:text-zinc-400">
+                        <span className="block text-xs text-muted-foreground">
                           {permissionOptions[option].description}
                         </span>
                       </span>
                       {permissionMode === option && (
-                        <Check className="mt-0.5 size-4 text-zinc-900 dark:text-zinc-100" />
+                        <Check className="mt-0.5 size-4 text-foreground" />
                       )}
                     </PromptInputActionMenuItem>
                     );
@@ -2648,13 +2619,13 @@ function PromptBox({
               </PromptInputActionMenuContent>
             </PromptInputActionMenu>
           </PromptInputTools>
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 items-center gap-1.5">
             {modelMenu}
             <PromptSubmitButton chatStatus={chatStatus} input={input} isStreaming={isStreaming} onStop={onStop} />
           </div>
         </PromptInputFooter>
       </PromptInput>
-      <div className="flex items-center gap-4 border-t border-black/6 bg-[#f0e9dd] px-5 py-3 text-sm text-zinc-600 dark:border-white/5 dark:bg-[#1a1b1f] dark:text-zinc-500">
+      <div className="flex items-center gap-0.5 border-t bg-muted/60 px-2.5 py-1.5 text-muted-foreground">
         <WorkspaceMenu
           chooseWorkspace={chooseWorkspace}
           clearWorkspace={clearWorkspace}
@@ -2664,18 +2635,17 @@ function PromptBox({
         {workspaceContext.hasWorkspace && workspaceContext.branches.length > 0 && (
           <PromptInputActionMenu>
             <PromptInputActionMenuTrigger
-              className="h-auto rounded-lg px-1 py-0.5 text-zinc-600 hover:bg-black/5 dark:text-zinc-500 dark:hover:bg-white/6"
+              className="min-w-0"
               type="button"
               variant="ghost"
             >
               <GitBranch className="size-4" />
-              <span>{workspaceContext.branch ?? "detached"}</span>
+              <span className="truncate">{workspaceContext.branch ?? "detached"}</span>
               <ChevronDown className="size-3" />
             </PromptInputActionMenuTrigger>
-            <PromptInputActionMenuContent className="max-h-72 w-56 overflow-y-auto rounded-2xl border-black/8 bg-[#fbfaf7] p-2 shadow-xl dark:border-white/8 dark:bg-[#2a2b2f]">
+            <PromptInputActionMenuContent className="max-h-72 w-56 overflow-y-auto">
               {workspaceContext.branches.map((branch) => (
                 <PromptInputActionMenuItem
-                  className="gap-2 rounded-xl px-3 py-2 text-sm"
                   key={branch}
                   onSelect={() => void switchWorkspaceBranch(branch)}
                 >
@@ -2687,10 +2657,9 @@ function PromptBox({
             </PromptInputActionMenuContent>
           </PromptInputActionMenu>
         )}
-        <span className="ml-auto flex items-center gap-1.5 text-xs">
-          <Bot className="size-3.5 shrink-0" />
-          <span className="@max-lg:sr-only">{runtimeCopy}</span>
-          <ChevronDown className="size-3" />
+        <span className="ml-auto flex shrink-0 items-center gap-1.5 pr-2 text-xs @max-md:hidden">
+          <Bot className="size-3.5" />
+          {runtimeCopy}
         </span>
       </div>
     </div>
@@ -2718,17 +2687,12 @@ function WorkspaceMenu({
   return (
     <PromptInputActionMenu>
       <PromptInputActionMenuTrigger
-        className="h-auto min-w-0 rounded-xl px-0 py-1.5 text-zinc-600 hover:bg-transparent dark:text-zinc-500 dark:hover:bg-transparent"
+        className="min-w-0 shrink"
         title={workspaceContext.path ?? undefined}
         type="button"
         variant="ghost"
       >
-        <Folder
-          className={cn(
-            "size-4",
-            workspaceContext.hasWorkspace && "text-zinc-700 dark:text-zinc-300"
-          )}
-        />
+        <Folder className="size-4" />
         <span className="truncate">
           {workspaceContext.hasWorkspace
             ? `Work in ${workspaceContext.name}`
@@ -2736,22 +2700,16 @@ function WorkspaceMenu({
         </span>
         <ChevronDown className="size-3" />
       </PromptInputActionMenuTrigger>
-      <PromptInputActionMenuContent className="w-80 rounded-2xl border-black/8 bg-[#fffdf9] p-2 shadow-xl dark:border-white/8 dark:bg-[#2a2b2f]">
-        <div className="mb-2 flex items-center gap-2 rounded-xl bg-black/4 px-3 py-2 text-zinc-500 dark:bg-white/6 dark:text-zinc-400">
-          <Search className="size-4 shrink-0" />
-          <Input
-            className="h-6 border-0 bg-transparent! px-0 py-0 text-sm text-zinc-700 shadow-none outline-none ring-0 placeholder:text-zinc-500 focus-visible:ring-0 dark:bg-transparent! dark:text-zinc-100 dark:placeholder:text-zinc-400"
-            onChange={(event) => setSearch(event.target.value)}
-            onKeyDown={(event) => event.stopPropagation()}
-            placeholder="Search workspaces"
-            value={search}
-          />
-        </div>
+      <PromptInputActionMenuContent className="w-80">
+        <MenuSearch
+          label="Search workspaces"
+          onChange={setSearch}
+          value={search}
+        />
         {filteredWorkspaces.length > 0 && (
           <div className="mt-1">
             {filteredWorkspaces.map((workspace) => (
               <PromptInputActionMenuItem
-                className="gap-3 rounded-xl px-3 py-2.5 text-sm"
                 key={workspace.path}
                 onSelect={() => void selectWorkspace(workspace.path)}
               >
@@ -2764,16 +2722,14 @@ function WorkspaceMenu({
             ))}
           </div>
         )}
-        <div className="my-1 border-t border-black/6 dark:border-white/8" />
+        <DropdownMenuSeparator />
         <PromptInputActionMenuItem
-          className="gap-3 rounded-xl px-3 py-2.5 text-sm"
           onSelect={() => void chooseWorkspace()}
         >
           <Plus className="size-4" />
           Add workspace folder
         </PromptInputActionMenuItem>
         <PromptInputActionMenuItem
-          className="gap-3 rounded-xl px-3 py-2.5 text-sm"
           onSelect={() => void clearWorkspace()}
         >
           <X className="size-4" />
@@ -2792,10 +2748,10 @@ function PromptAttachments() {
   }
 
   return (
-    <div className="flex flex-wrap gap-2 px-4 pb-3">
+    <div className="flex w-full flex-wrap gap-1.5 px-3 pb-2">
       {attachments.files.map((file) => (
         <span
-          className="inline-flex max-w-52 items-center gap-2 rounded-full border border-black/8 bg-black/4 px-3 py-1.5 text-xs text-zinc-600 dark:border-white/8 dark:bg-white/6 dark:text-zinc-300"
+          className="inline-flex max-w-52 items-center gap-2 rounded-lg bg-muted py-1 pr-1 pl-2.5 text-xs"
           key={file.id}
         >
           <span className="truncate">
@@ -2803,7 +2759,7 @@ function PromptAttachments() {
           </span>
           <button
             aria-label="Remove attachment"
-            className="rounded-full p-0.5 text-zinc-500 hover:bg-black/8 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-zinc-100"
+            className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground"
             onClick={() => attachments.remove(file.id)}
             type="button"
           >
@@ -2831,7 +2787,8 @@ function PromptSubmitButton({
   if (isStreaming) {
     return (
       <button
-        className="flex size-9 items-center justify-center rounded-full bg-zinc-900 text-zinc-50 transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
+        className="flex size-8 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground transition-[background-color,scale] duration-150 ease-out hover:bg-primary-hover active:scale-[0.96]"
+        aria-label="Stop generating"
         onClick={onStop}
         title="Stop generating (Esc)"
         type="button"
@@ -2843,7 +2800,8 @@ function PromptSubmitButton({
 
   return (
     <PromptInputSubmit
-      className="rounded-full bg-zinc-900 text-zinc-50 hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
+      aria-label="Send"
+      className="rounded-full"
       disabled={
         (!input.trim() && attachments.files.length === 0) || chatStatus !== "ready"
       }
@@ -2863,7 +2821,7 @@ function AttachmentChips({ attachments }: { attachments?: ChatAttachment[] }) {
     <div className="flex flex-wrap gap-2">
       {attachments.map((file) => (
         <span
-          className="inline-flex max-w-52 items-center gap-2 rounded-full border border-black/8 bg-black/4 px-3 py-1.5 text-xs text-zinc-600 dark:border-white/8 dark:bg-white/6 dark:text-zinc-300"
+          className="inline-flex max-w-52 items-center gap-2 rounded-lg bg-selected px-2.5 py-1 text-xs"
           key={`${file.filename ?? "file"}-${file.url.slice(0, 32)}`}
         >
           <span className="truncate">
@@ -2886,10 +2844,10 @@ function UserMessageParts({ message }: { message: ChatMessage }) {
 
 function ThinkingIndicator() {
   return (
-    <div className="flex items-center gap-1.5 py-1">
-      <span className="size-2 animate-pulse rounded-full bg-zinc-400 dark:bg-zinc-500" style={{ animationDelay: "0ms" }} />
-      <span className="size-2 animate-pulse rounded-full bg-zinc-400 dark:bg-zinc-500" style={{ animationDelay: "150ms" }} />
-      <span className="size-2 animate-pulse rounded-full bg-zinc-400 dark:bg-zinc-500" style={{ animationDelay: "300ms" }} />
+    <div aria-label="Glass is thinking" className="flex items-center gap-1.5 py-1" role="status">
+      <span className="size-1.5 animate-pulse rounded-full bg-muted-foreground" style={{ animationDelay: "0ms" }} />
+      <span className="size-1.5 animate-pulse rounded-full bg-muted-foreground" style={{ animationDelay: "150ms" }} />
+      <span className="size-1.5 animate-pulse rounded-full bg-muted-foreground" style={{ animationDelay: "300ms" }} />
     </div>
   );
 }
@@ -2907,7 +2865,7 @@ function AssistantMessageParts({
   const isEmpty = !hasContent && !hasReasoning && !hasTools;
 
   return (
-    <div className="grid gap-3">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       {message.reasoning && (
         <Reasoning className="max-w-2xl" isStreaming={message.pending}>
           <ReasoningTrigger />
@@ -2958,27 +2916,27 @@ function IntegrationCards({
   onOpen: (connectionId: string) => void;
 }) {
   return (
-    <div className="mt-9 grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-3">
+    <div className="mt-5 grid gap-3 @sm:grid-cols-2 @3xl:grid-cols-4">
       {integrations.map((item) => {
         const connection = connections.find(({ id }) => id === item.connectionId);
         const connected = connection?.status === "connected";
         return (
         <Card
-          className="relative min-h-36 border-black/6 bg-[#fffdf9] shadow-[0_10px_24px_-22px_rgba(15,23,42,0.12)] transition hover:bg-[#faf6ef] dark:border-white/6 dark:bg-[#1b1c20] dark:hover:bg-[#1f2025] dark:shadow-none"
+          className="relative py-3.5 transition-shadow duration-150 ease-out hover:shadow-raised-hover"
           key={item.title}
         >
-          <CardHeader>
-            <item.icon className="mb-3 size-5 text-zinc-600 dark:text-zinc-300" />
-            <CardTitle className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+          <CardHeader className="px-3.5">
+            <item.icon className="mb-2 size-4 text-muted-foreground" />
+            <CardTitle className="text-sm">
               <button
-                className="cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
+                className="cursor-pointer text-left outline-none! after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
                 onClick={() => onOpen(item.connectionId)}
                 type="button"
               >
                 {connected ? `${connection.name} connected` : item.title}
               </button>
             </CardTitle>
-            <CardDescription className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+            <CardDescription className="text-xs leading-normal">
               {item.description}
             </CardDescription>
           </CardHeader>

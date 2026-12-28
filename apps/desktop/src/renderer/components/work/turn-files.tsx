@@ -26,16 +26,16 @@ export function TurnFiles({
   const hidden = turn.files.length - maxShown;
 
   return (
-    <div className="w-full max-w-md rounded-2xl border border-black/8 bg-[#fffdf9] p-1.5 dark:border-white/8 dark:bg-[#1b1c20]">
+    <div className="mt-2 w-full max-w-md rounded-xl border border-transparent bg-card p-1 shadow-raised">
       {turn.files.slice(0, maxShown).map((file) => (
         <button
-          className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm transition hover:bg-black/4 dark:hover:bg-white/5"
+          className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-hover"
           key={file.path}
           onClick={() => onOpen(file.path)}
           title={file.relativePath}
           type="button"
         >
-          <FileIcon className="size-4 shrink-0 text-zinc-500" kind={file.kind} />
+          <FileIcon className="size-4 shrink-0 text-muted-foreground" kind={file.kind} />
           <span className="min-w-0 flex-1 truncate font-medium">{file.name}</span>
           <ChangeCount file={file} />
         </button>
@@ -73,7 +73,7 @@ export function TurnFiles({
 
 export function UndoneNotice({ count, onRedo }: { count: number; onRedo: () => void }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-black/12 px-4 py-2.5 text-sm text-zinc-600 dark:border-white/12 dark:text-zinc-400">
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-input py-1.5 pr-2 pl-4 text-sm text-muted-foreground">
       <span>
         {count === 1 ? "1 message was" : `${count} messages were`} undone and the files put back.
         Sending a new message makes this permanent.
