@@ -446,6 +446,7 @@ async function getWorkspaceContext() {
     hasWorkspace: Boolean(workspacePath),
     name: workspacePath ? path.basename(workspacePath) : "Local",
     path: workspacePath,
+    directory,
     isGitRepo: gitRepo,
     branch: gitRepo ? await getCurrentBranch(directory) : null,
     branches: gitRepo ? await listBranches(directory) : [],

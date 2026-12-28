@@ -24,6 +24,8 @@ export type WorkspaceContext = {
   hasWorkspace: boolean;
   name: string;
   path: string | null;
+  /** The folder chats run in, also when no workspace is chosen. */
+  directory: string;
   isGitRepo: boolean;
   branch: string | null;
   branches: string[];

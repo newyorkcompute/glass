@@ -32,13 +32,18 @@ export const knownPermissions = [
 export const readOnlyPermissions = ["read", "list", "glob", "grep", "lsp", "skill", readBrowserPage];
 
 // The agent asking a question is itself the request for the person's input.
+// Its to-do list is only its own notes for the chat and touches nothing else.
 // Memory changes are shown in a notification instead, where they can be undone.
-const defaultAllowedPermissions = [...readOnlyPermissions, "question", ...memoryPermissions];
+const defaultAllowedPermissions = [
+  ...readOnlyPermissions,
+  "question",
+  "todowrite",
+  ...memoryPermissions,
+];
 
 export const autoReviewAllowedPermissions = [
   ...defaultAllowedPermissions,
   "edit",
-  "todowrite",
   "webfetch",
   "websearch",
   ...openBrowserPages,

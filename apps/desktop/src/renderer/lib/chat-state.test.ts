@@ -95,6 +95,7 @@ describe("groupSessionsByWorkspace", () => {
     hasWorkspace: true,
     name: "zeta",
     path: "/w/zeta",
+    directory: "/w/zeta",
     isGitRepo: false,
     branch: null,
     branches: [],
