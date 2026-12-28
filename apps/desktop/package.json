@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.2.8",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@opencode-ai/sdk": "^1.14.33",
     "@streamdown/cjk": "^1.0.3",
     "@streamdown/code": "^1.1.1",

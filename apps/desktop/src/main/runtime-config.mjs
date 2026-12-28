@@ -76,7 +76,7 @@ export function resolveUpstream(providerID, { secrets, custom }) {
 }
 
 /** A provider with no saved key is left alone, so an existing opencode login keeps working. */
-export function buildRuntimeConfig({ secrets, custom, gatewayUrl, gatewayToken }) {
+export function buildRuntimeConfig({ secrets, custom, gatewayUrl, gatewayToken, mcp }) {
   const provider = {};
 
   for (const providerID of Object.keys(builtInProviders)) {
@@ -98,5 +98,12 @@ export function buildRuntimeConfig({ secrets, custom, gatewayUrl, gatewayToken }
     };
   }
 
-  return { provider };
+  if (!mcp) return { provider };
+
+  // Subagents don't get the chat's own rules, and opencode allows a tool that no
+  // rule names, so connected tools need one that covers every agent.
+  const permission = Object.fromEntries(
+    Object.keys(mcp).map((server) => [`${server}_*`, "ask"])
+  );
+  return { provider, mcp, permission };
 }

@@ -130,6 +130,11 @@ import {
   type ChatMessage,
   type ChatView,
 } from "@/lib/chat-state";
+import {
+  ConnectionsDialog,
+  type ConnectionsView,
+} from "@/components/connections-dialog";
+import { useConnections } from "@/lib/use-connections";
 import { ipcErrorMessage } from "@/lib/ipc-error";
 import { cn } from "@/lib/utils";
 import { toast, Toaster } from "sonner";
@@ -137,6 +142,7 @@ import type {
   AutomationRunTarget,
   ChatAttachment,
   ChatSettings,
+  Connection,
   ModelProvider,
   OpencodeEvent,
   RuntimeLog,
@@ -236,21 +242,25 @@ const permissionOptions: Record<
 
 const integrations = [
   {
+    connectionId: "slack",
     icon: MessageSquare,
     title: "Connect messaging",
     description: "Get context from recent team discussions",
   },
   {
+    connectionId: "gmail",
     icon: Mail,
     title: "Connect email",
     description: "Summarize stakeholder asks from email",
   },
   {
+    connectionId: "drive",
     icon: Cloud,
     title: "Connect files",
     description: "Review results, research, and plans",
   },
   {
+    connectionId: "calendar",
     icon: CalendarDays,
     title: "Connect calendar",
     description: "Prep for upcoming meetings",
@@ -376,7 +386,8 @@ export function App() {
   const [chatStatus, setChatStatus] = useState<"ready" | "submitted">("ready");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
-  const [pluginsOpen, setPluginsOpen] = useState(false);
+  const { connections, run: runConnectionAction } = useConnections();
+  const [connectionsView, setConnectionsView] = useState<ConnectionsView | null>(null);
   const [automationsOpen, setAutomationsOpen] = useState(false);
   const [agentRequests, setAgentRequests] = useState<AgentRequest[]>([]);
   const [skillsOpen, setSkillsOpen] = useState(false);
@@ -1347,7 +1358,7 @@ export function App() {
                       } else if (item.label === "Search") {
                         setCommandOpen(true);
                       } else if (item.label === "Plugins") {
-                        setPluginsOpen(true);
+                        setConnectionsView("list");
                       } else if (item.label === "Skills") {
                         setSkillsOpen(true);
                       } else if (item.label === "Automations") {
@@ -1763,6 +1774,7 @@ export function App() {
                     modelLabel={selectedModelLabel}
                     modelOptions={modelOptions}
                     onStop={abortSession}
+                    openPlugins={() => setConnectionsView("list")}
                     permissionMode={permissionMode}
                     planMode={planMode}
                     runtimeCopy={runtimeCopy}
@@ -1777,7 +1789,7 @@ export function App() {
                     value={effectiveModel}
                     workspaceContext={workspaceContext}
                   />
-                  <IntegrationCards />
+                  <IntegrationCards connections={connections} onOpen={setConnectionsView} />
                 </div>
               </div>
             )}
@@ -1793,6 +1805,7 @@ export function App() {
                   modelLabel={selectedModelLabel}
                   modelOptions={modelOptions}
                   onStop={abortSession}
+                  openPlugins={() => setConnectionsView("list")}
                   permissionMode={permissionMode}
                   planMode={planMode}
                   runtimeCopy={runtimeCopy}
@@ -1844,25 +1857,15 @@ export function App() {
         onPermission={(requestID, reply) =>
           replyToRequest(requestID, () => window.glass.replyPermission({ requestID, reply }))
         }
+        connections={connections}
         request={agentRequests[0]}
       />
-      <Dialog open={pluginsOpen} onOpenChange={setPluginsOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Plugins</DialogTitle>
-            <DialogDescription>
-              Connect MCP servers and external tools to extend Glass.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-col items-center gap-3 py-8 text-center">
-            <Plug className="size-10 text-zinc-300 dark:text-zinc-600" />
-            <p className="text-sm text-zinc-500 dark:text-zinc-400">
-              No plugins connected yet. Configure MCP servers in your opencode
-              config to see them here.
-            </p>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <ConnectionsDialog
+        connections={connections}
+        onViewChange={setConnectionsView}
+        run={runConnectionAction}
+        view={connectionsView}
+      />
       <AutomationsDialog
         modelSettings={chatSettings}
         onOpenChange={setAutomationsOpen}
@@ -2345,6 +2348,7 @@ function CommandPalette({
 }
 
 function PromptBox({
+  openPlugins,
   chatStatus,
   chooseWorkspace,
   clearWorkspace,
@@ -2367,6 +2371,7 @@ function PromptBox({
   value,
   workspaceContext,
 }: {
+  openPlugins: () => void;
   chatStatus: "ready" | "submitted";
   chooseWorkspace: () => Promise<void>;
   clearWorkspace: () => Promise<void>;
@@ -2453,7 +2458,7 @@ function PromptBox({
                 </PromptInputActionMenuItem>
                 <PromptInputActionMenuItem
                   className="gap-3 rounded-xl px-3 py-2.5 text-sm"
-                  disabled
+                  onSelect={openPlugins}
                 >
                   <Blocks className="size-4" />
                   <span className="flex-1">Plugins</span>
@@ -2822,25 +2827,41 @@ function AssistantMessageParts({ message }: { message: ChatMessage }) {
   );
 }
 
-function IntegrationCards() {
+function IntegrationCards({
+  connections,
+  onOpen,
+}: {
+  connections: Connection[];
+  onOpen: (connectionId: string) => void;
+}) {
   return (
     <div className="mt-9 grid grid-cols-4 gap-3">
-      {integrations.map((item) => (
+      {integrations.map((item) => {
+        const connection = connections.find(({ id }) => id === item.connectionId);
+        const connected = connection?.status === "connected";
+        return (
         <Card
-          className="min-h-36 border-black/6 bg-[#fffdf9] shadow-[0_10px_24px_-22px_rgba(15,23,42,0.12)] transition hover:bg-[#faf6ef] dark:border-white/6 dark:bg-[#1b1c20] dark:hover:bg-[#1f2025] dark:shadow-none"
+          className="relative min-h-36 border-black/6 bg-[#fffdf9] shadow-[0_10px_24px_-22px_rgba(15,23,42,0.12)] transition hover:bg-[#faf6ef] dark:border-white/6 dark:bg-[#1b1c20] dark:hover:bg-[#1f2025] dark:shadow-none"
           key={item.title}
         >
           <CardHeader>
             <item.icon className="mb-3 size-5 text-zinc-600 dark:text-zinc-300" />
             <CardTitle className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
-              {item.title}
+              <button
+                className="cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
+                onClick={() => onOpen(item.connectionId)}
+                type="button"
+              >
+                {connected ? `${connection.name} connected` : item.title}
+              </button>
             </CardTitle>
             <CardDescription className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
               {item.description}
             </CardDescription>
           </CardHeader>
         </Card>
-      ))}
+        );
+      })}
     </div>
   );
 }

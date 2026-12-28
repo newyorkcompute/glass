@@ -65,3 +65,27 @@ describe("buildAnswers", () => {
     ).toBeNull();
   });
 });
+
+it("adds what a tool would send when opencode reports it after asking", () => {
+  const asked: OpencodeEvent = {
+    type: "permission.asked",
+    sessionID: "s1",
+    request: { id: "p1", permission: "glass_gmail_send", patterns: ["*"], tool: { callID: "c1" } },
+  };
+  const running = (callID: string): OpencodeEvent => ({
+    type: "message.part.updated",
+    sessionID: "s1",
+    part: {
+      id: "part",
+      messageID: "m1",
+      type: "tool",
+      callID,
+      state: { status: "running", input: { to: "a@b.c" } },
+    },
+  });
+
+  const [other] = [asked, running("c2")].reduce<AgentRequest[]>(updateRequests, []);
+  expect(other).toMatchObject({ toolInput: undefined });
+  const [request] = [asked, running("c1")].reduce<AgentRequest[]>(updateRequests, []);
+  expect(request).toMatchObject({ toolInput: expect.stringContaining("a@b.c") });
+});
