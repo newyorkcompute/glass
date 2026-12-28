@@ -163,6 +163,7 @@ export type AutomationInput = {
   schedule: AutomationSchedule;
   access: AutomationAccess;
   workspacePath: string | null;
+  skillPath: string | null;
   model: ChatSettings;
 };
 
@@ -177,6 +178,59 @@ export type Automation = Omit<AutomationInput, "id"> & {
 export type AutomationRunTarget = {
   sessionID: string;
   workspacePath: string | null;
+};
+
+export type FileKind =
+  | "markdown"
+  | "table"
+  | "image"
+  | "pdf"
+  | "html"
+  | "audio"
+  | "video"
+  | "spreadsheet"
+  | "document"
+  | "slides"
+  | "text";
+
+export type FileChange = {
+  path: string;
+  name: string;
+  relativePath: string;
+  kind: FileKind;
+  status: "added" | "modified" | "deleted";
+  additions?: number;
+  deletions?: number;
+  patch?: string;
+};
+
+export type WorkFile = FileChange & { size: number | null };
+
+export type WorkTurn = {
+  messageID: string;
+  assistantMessageIDs: string[];
+  canUndo: boolean;
+  files: FileChange[];
+};
+
+export type SessionWork = {
+  sessionID: string;
+  files: WorkFile[];
+  turns: WorkTurn[];
+  undoneMessages: number;
+  /** "off" can be turned on for this folder. "unavailable" cannot. */
+  undo: "ready" | "off" | "unavailable";
+};
+
+export type FilePreview = {
+  path: string;
+  name: string;
+  kind: FileKind;
+  size: number;
+  text?: string;
+  truncated?: boolean;
+  url?: string;
+  unavailable?: string;
 };
 
 export type OpencodeEvent =
@@ -417,6 +471,16 @@ export type GlassBridge = {
   setMemoryEnabled: (enabled: boolean) => Promise<void>;
   openMemoryFolder: () => Promise<void>;
   onMemoryChanged: (callback: (change: MemoryChange) => void) => () => void;
+  getWork: (sessionID: string) => Promise<SessionWork>;
+  previewFile: (filePath: string) => Promise<FilePreview>;
+  openFile: (filePath: string) => Promise<void>;
+  revealFile: (filePath: string) => Promise<void>;
+  undoFrom: (payload: {
+    sessionID: string;
+    messageID: string;
+  }) => Promise<{ text: string }>;
+  redo: (sessionID: string) => Promise<void>;
+  enableUndo: () => Promise<void>;
   onOpencodeLog: (callback: (log: RuntimeLog) => void) => () => void;
   onOpencodeStatus: (callback: (status: RuntimeStatus) => void) => () => void;
   onOpencodeEvent: (callback: (event: OpencodeEvent) => void) => () => void;

@@ -291,6 +291,21 @@ test("a session run waits until opencode is idle and returns the final text", as
   assert.equal(checks, 3);
 });
 
+test("a session run sends the skill's instructions with the prompt", async () => {
+  let sent;
+  const { client } = fakeClient({
+    session: {
+      promptAsync: async (request) => {
+        sent = request;
+        return {};
+      },
+    },
+  });
+  const skillPart = { type: "text", synthetic: true, text: "Weekly update steps" };
+  await runWith(client, { skillPart });
+  assert.deepEqual(sent.parts, [{ type: "text", text: "Go" }, skillPart]);
+});
+
 test("a session run refuses its subagents' requests but leaves other chats alone", async () => {
   const { calls, client } = fakeClient({
     permission: {

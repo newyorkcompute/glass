@@ -37,6 +37,7 @@ function normalizeInput(input = {}) {
     schedule: normalizeSchedule(input.schedule),
     access: input.access,
     workspacePath: input.workspacePath || null,
+    skillPath: input.skillPath || null,
     // Never keep an API key here. It is read from the keychain at run time.
     model: {
       provider: requiredText(input.model?.provider, "Choose a model."),

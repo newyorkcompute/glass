@@ -63,6 +63,13 @@ contextBridge.exposeInMainWorld("glass", {
     ipcRenderer.on("memory:changed", handler);
     return () => ipcRenderer.removeListener("memory:changed", handler);
   },
+  getWork: (sessionID) => ipcRenderer.invoke("work:get", sessionID),
+  previewFile: (filePath) => ipcRenderer.invoke("work:preview", filePath),
+  openFile: (filePath) => ipcRenderer.invoke("work:open", filePath),
+  revealFile: (filePath) => ipcRenderer.invoke("work:reveal", filePath),
+  undoFrom: (payload) => ipcRenderer.invoke("work:undo", payload),
+  redo: (sessionID) => ipcRenderer.invoke("work:redo", sessionID),
+  enableUndo: () => ipcRenderer.invoke("work:enableUndo"),
   onOpencodeLog: (callback) => {
     const handler = (_event, log) => callback(log);
     ipcRenderer.on("opencode:log", handler);
