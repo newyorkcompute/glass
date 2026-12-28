@@ -12,6 +12,7 @@ import {
   messageSummary,
   normalizeEventPayload,
   promptParts,
+  runningMessageSummary,
   safePromptAttachments,
   splitModelSelection,
   titleFromPrompt,
@@ -22,7 +23,6 @@ import {
   normalizePermissionMode,
   permissionReplyForMode,
   permissionRulesForMode,
-  readOnlyPermissions,
 } from "./permissions.mjs";
 import { createProviderGateway } from "./provider-gateway.mjs";
 import {
@@ -51,6 +51,10 @@ let opencodeEventLoop;
 let activeWorkspacePath = workspaceRoot;
 let recentWorkspacePaths = [workspaceRoot];
 const sessionPermissionModes = new Map();
+// Which folder each waiting request came from. opencode needs it with the answer.
+const requestDirectories = new Map();
+// Text of replies still being written, by session and part.
+const liveText = new Map();
 // Keeps other programs and web pages on this computer from controlling the agent.
 const opencodePassword = randomBytes(32).toString("hex");
 const gateway = createProviderGateway({
@@ -218,7 +222,6 @@ async function setActiveWorkspace(workspacePath) {
     rememberWorkspace(activeWorkspacePath);
   }
 
-  sessionPermissionModes.clear();
   const context = await getWorkspaceContext();
   mainWindow?.webContents.send("workspace:changed", context);
   return context;
@@ -441,6 +444,44 @@ function stopEventSubscription() {
   opencodeEventLoop = undefined;
 }
 
+function trackEvent(client, event, directory) {
+  switch (event.type) {
+    case "session.created": {
+      // A subagent's session works under the permissions of the chat that started it.
+      const parentMode = sessionPermissionModes.get(event.info?.parentID);
+
+      if (parentMode) {
+        sessionPermissionModes.set(event.sessionID, parentMode);
+      }
+      return;
+    }
+    case "message.part.delta": {
+      if (event.field !== "text") return;
+
+      const parts = liveText.get(event.sessionID) ?? new Map();
+      parts.set(event.partID, (parts.get(event.partID) ?? "") + event.delta);
+      liveText.set(event.sessionID, parts);
+      return;
+    }
+    case "session.idle":
+    case "session.deleted":
+      liveText.delete(event.sessionID);
+      return;
+    case "permission.asked":
+      requestDirectories.set(event.request.id, directory);
+      void handlePermissionRequest(client, event.request, directory);
+      return;
+    case "question.asked":
+      requestDirectories.set(event.request.id, directory);
+      return;
+    case "permission.replied":
+    case "question.replied":
+    case "question.rejected":
+      requestDirectories.delete(event.requestID);
+      return;
+  }
+}
+
 async function ensureEventSubscription() {
   if (opencodeEventLoop) {
     return opencodeEventLoop;
@@ -461,17 +502,10 @@ async function ensureEventSubscription() {
           break;
         }
 
-        if (event.directory !== getWorkspaceDirectory()) {
-          continue;
-        }
-
         const normalized = normalizeEventPayload(event.payload);
 
         if (normalized) {
-          if (normalized.type === "permission.asked") {
-            void handlePermissionRequest(client, normalized.request);
-          }
-
+          trackEvent(client, normalized, event.directory);
           sendOpencodeEvent(normalized);
         }
       }
@@ -637,30 +671,16 @@ async function applyRuntimeConfig() {
   stopOpencode();
 }
 
-async function handlePermissionRequest(client, request) {
-  if (!request?.id) {
-    return;
-  }
-
+async function handlePermissionRequest(client, request, directory) {
   const mode = sessionPermissionModes.get(request.sessionID) ?? "default";
+  const reply = permissionReplyForMode(mode, request);
 
-  if (mode === "default" && !readOnlyPermissions.includes(request.permission)) {
-    appendLog("glass", `Forwarding ${request.permission} permission to renderer for user approval.`);
+  if (!reply) {
+    appendLog("glass", `Asking you about ${request.permission}.`);
     return;
   }
 
-  const reply = permissionReplyForMode(mode, request);
-  const message =
-    reply === "reject"
-      ? `Glass ${mode} mode denied ${request.permission}. Choose Full access to allow it.`
-      : undefined;
-
-  const result = await client.permission.reply({
-    requestID: request.id,
-    directory: getWorkspaceDirectory(),
-    reply,
-    message,
-  });
+  const result = await client.permission.reply({ requestID: request.id, directory, reply });
 
   if (result.error) {
     appendLog(
@@ -673,23 +693,43 @@ async function handlePermissionRequest(client, request) {
   appendLog("glass", `${mode} permissions replied ${reply} to ${request.permission}.`);
 }
 
-async function replyPermission(_event, payload = {}) {
-  const requestID = String(payload.requestID ?? "").trim();
-  const reply = payload.reply;
+function requestTarget(payload) {
+  const requestID = String(payload?.requestID ?? "").trim();
 
-  if (!requestID || !reply) {
-    throw new Error("requestID and reply are required.");
+  if (!requestID) {
+    throw new Error("requestID is required.");
+  }
+
+  return {
+    requestID,
+    directory: requestDirectories.get(requestID) ?? getWorkspaceDirectory(),
+  };
+}
+
+async function replyPermission(_event, payload = {}) {
+  const target = requestTarget(payload);
+
+  if (!payload.reply) {
+    throw new Error("reply is required.");
   }
 
   const client = await getReadyClient();
   unwrap(
-    await client.permission.reply({
-      requestID,
-      directory: getWorkspaceDirectory(),
-      reply,
-      message: payload.message,
-    }),
+    await client.permission.reply({ ...target, reply: payload.reply, message: payload.message }),
     "Replying to permission"
+  );
+}
+
+/** Answers the agent's question, or declines it when `answers` is null. */
+async function replyQuestion(_event, payload = {}) {
+  const target = requestTarget(payload);
+  const client = await getReadyClient();
+
+  unwrap(
+    payload.answers
+      ? await client.question.reply({ ...target, answers: payload.answers })
+      : await client.question.reject(target),
+    "Answering the question"
   );
 }
 
@@ -803,6 +843,8 @@ async function loadSession(_event, payload) {
     }),
     "Loading session"
   );
+  const statuses = await client.session.status({ directory: getWorkspaceDirectory() });
+  const running = (statuses.data?.[sessionID]?.type ?? "idle") !== "idle";
   const messages = unwrap(
     await client.session.messages({
       sessionID,
@@ -810,15 +852,18 @@ async function loadSession(_event, payload) {
       limit: 200,
     }),
     "Loading session messages"
-  )
-    .slice()
-    .sort((a, b) => a.info.time.created - b.info.time.created)
-    .map(messageSummary)
-    .filter(Boolean);
+  ).sort((a, b) => a.info.time.created - b.info.time.created);
 
   return {
     session: sessionSummary(session, activeWorkspacePath),
-    messages,
+    running,
+    messages: messages
+      .map((message, index) =>
+        running && index === messages.length - 1 && message.info.role === "assistant"
+          ? runningMessageSummary(message, liveText.get(sessionID))
+          : messageSummary(message)
+      )
+      .filter(Boolean),
     workspaceContext: await getWorkspaceContext(),
   };
 }
@@ -847,6 +892,8 @@ async function sendPrompt(_event, payload = {}) {
     ).id;
 
   sessionPermissionModes.set(sessionID, permissionMode);
+  // Sent before the first event of this chat, so the window knows which chat is its own.
+  sendOpencodeEvent({ type: "chat.started", sessionID, clientRequestID: payload.clientRequestID });
 
   if (payload.sessionID) {
     unwrap(
@@ -947,6 +994,7 @@ ipcMain.handle("session:abort", abortSession);
 ipcMain.handle("session:delete", deleteSession);
 ipcMain.handle("session:rename", renameSession);
 ipcMain.handle("permission:reply", replyPermission);
+ipcMain.handle("question:reply", replyQuestion);
 ipcMain.handle("secrets:get", getSecrets);
 ipcMain.handle("secrets:set", setSecrets);
 ipcMain.handle("chat:send", sendPrompt);

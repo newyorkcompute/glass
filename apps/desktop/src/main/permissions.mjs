@@ -18,8 +18,11 @@ export const knownPermissions = [
 
 export const readOnlyPermissions = ["read", "list", "glob", "grep", "lsp"];
 
+// The agent asking a question is itself the request for the person's input.
+const defaultAllowedPermissions = [...readOnlyPermissions, "question"];
+
 export const autoReviewAllowedPermissions = [
-  ...readOnlyPermissions,
+  ...defaultAllowedPermissions,
   "edit",
   "todowrite",
   "webfetch",
@@ -61,11 +64,12 @@ export function permissionRulesForMode(mode) {
   return knownPermissions.map((permission) =>
     permissionRule(
       permission,
-      readOnlyPermissions.includes(permission) ? "allow" : "ask"
+      defaultAllowedPermissions.includes(permission) ? "allow" : "ask"
     )
   );
 }
 
+/** Returns the reply a mode gives by itself, or null when the person must decide. */
 export function permissionReplyForMode(mode, request) {
   const normalizedMode = normalizePermissionMode(mode);
   const permission = request?.permission;
@@ -75,8 +79,8 @@ export function permissionReplyForMode(mode, request) {
   }
 
   if (normalizedMode === "auto-review") {
-    return autoReviewAllowedPermissions.includes(permission) ? "once" : "reject";
+    return autoReviewAllowedPermissions.includes(permission) ? "once" : null;
   }
 
-  return readOnlyPermissions.includes(permission) ? "always" : "reject";
+  return defaultAllowedPermissions.includes(permission) ? "always" : null;
 }
