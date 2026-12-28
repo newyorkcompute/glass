@@ -64,7 +64,11 @@ test("the built app opens and starts opencode", async ({}, testInfo) => {
     ).toHaveLength(1);
     serverUrl = status.url ?? "";
 
-    await page.screenshot({ path: testInfo.outputPath("app.png") });
+    // Chromium has reported a 0 width here on a CI runner just after launch, so give
+    // the window time to get its size. One that never gets it still fails.
+    await expect(async () => {
+      await page.screenshot({ path: testInfo.outputPath("app.png"), timeout: 5_000 });
+    }).toPass({ timeout: 15_000 });
     expect(errors).toEqual([]);
   } finally {
     await app.close();
