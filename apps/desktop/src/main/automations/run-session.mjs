@@ -1,5 +1,3 @@
-import { permissionRulesForAccess } from "./permissions.mjs";
-
 const UNATTENDED_NOTE = [
   "This is a scheduled run started by Glass, and nobody is watching it.",
   "Do not ask questions or wait for approval. If something you need is blocked or missing, finish what you can and say what was blocked.",
@@ -37,12 +35,12 @@ function sleep(ms, signal) {
  * during a long run.
  */
 export async function runAutomationSession({
-  access,
   client,
   directory,
   formatError,
   model,
   onSession,
+  permission,
   pollMs = 2000,
   prompt,
   signal,
@@ -62,7 +60,7 @@ export async function runAutomationSession({
   const session = unwrap(
     await client.session.create({
       directory,
-      permission: permissionRulesForAccess(access),
+      permission,
       title,
     }),
     "Creating the chat"

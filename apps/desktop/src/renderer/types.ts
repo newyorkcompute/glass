@@ -131,7 +131,11 @@ export type SendChatMessageResult = {
   sessionID: string;
 };
 
-export type AutomationAccess = "read-only" | "edit-files" | "full-access";
+export type AutomationAccess =
+  | "read-only"
+  | "read-connected"
+  | "edit-files"
+  | "full-access";
 
 export type AutomationSchedule =
   | { type: "interval"; hours: number }

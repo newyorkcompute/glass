@@ -14,6 +14,11 @@ export const accessOptions: Record<
     description:
       "Reads files in the folder and pages on the web. It can't change files, run commands or use connected tools.",
   },
+  "read-connected": {
+    label: "Read files and connected tools",
+    description:
+      "Reads files in the folder and your connected email, calendar and other listed services. It can't send or change anything, or open web pages.",
+  },
   "edit-files": {
     label: "Edit files",
     description:
