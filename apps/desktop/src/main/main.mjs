@@ -54,6 +54,8 @@ import {
   reloadSkillsIfChanged,
   skillPromptPart,
 } from "./skills-ipc.mjs";
+import { registerWorkHandlers } from "./work-ipc.mjs";
+import { visibleMessages } from "./work-data.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const workspaceRoot = path.resolve(__dirname, "../../../..");
@@ -205,6 +207,8 @@ function createWindow() {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      // Lets Chromium's own viewer show PDF previews.
+      plugins: true,
       preload: path.join(__dirname, "../preload/preload.cjs"),
     },
   });
@@ -924,14 +928,15 @@ async function loadSession(_event, payload) {
       limit: 200,
     }),
     "Loading session messages"
-  ).sort((a, b) => a.info.time.created - b.info.time.created);
+  );
+  const visible = visibleMessages(messages, session.revert).sort((a, b) => a.info.time.created - b.info.time.created);
 
   return {
     session: sessionSummary(session, activeWorkspacePath),
     running,
-    messages: messages
+    messages: visible
       .map((message, index) =>
-        running && index === messages.length - 1 && message.info.role === "assistant"
+        running && index === visible.length - 1 && message.info.role === "assistant"
           ? runningMessageSummary(message, liveText.get(sessionID))
           : messageSummary(message)
       )
@@ -1208,11 +1213,19 @@ if (!isOnlyInstance) {
 
 app.on("second-instance", focusMainWindow);
 
+const servePreviews = registerWorkHandlers({
+  getClient: getReadyClient,
+  getDirectory: getWorkspaceDirectory,
+  hasWorkspace: () => Boolean(activeWorkspacePath),
+  isGitRepo,
+});
+
 app.whenReady().then(() => {
   if (!isOnlyInstance) {
     return;
   }
 
+  servePreviews();
   createWindow();
   automations.start().catch((error) => {
     appendLog("glass", `Could not start automations: ${formatError(error)}`);
