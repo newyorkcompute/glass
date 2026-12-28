@@ -4,6 +4,7 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  Loader2,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -38,26 +39,33 @@ const sections: Array<{ scope: SkillScope; title: string }> = [
   { scope: "builtin", title: "Included with Glass" },
 ];
 
-function copyName(name: string, skills: Skill[]) {
+// A skill being written from a chat. It opens in the editor when it is ready.
+export type ChatDraft = { draft: SkillDraft | null };
+
+function freeName(name: string, skills: Skill[]) {
   const taken = new Set(skills.map((skill) => skill.name));
-  let candidate = `my-${name}`;
+  let candidate = name;
 
   for (let count = 2; taken.has(candidate); count += 1) {
-    candidate = `my-${name}-${count}`;
+    candidate = `${name}-${count}`;
   }
 
   return candidate;
 }
 
 export function SkillsDialog({
+  chatDraft,
   hasWorkspace,
+  onChatDraftClose,
   onOpenChange,
   onUse,
   open,
   refresh,
   skills,
 }: {
+  chatDraft: ChatDraft | null;
   hasWorkspace: boolean;
+  onChatDraftClose: () => void;
   onOpenChange: (open: boolean) => void;
   onUse: (skill: Skill) => void;
   open: boolean;
@@ -84,6 +92,16 @@ export function SkillsDialog({
     setDraft(nextDraft);
   };
 
+  useEffect(() => {
+    if (chatDraft?.draft) {
+      const { draft: written } = chatDraft;
+      openEditor({ ...written, name: written.name && freeName(written.name, skills) });
+      // Closing now would lose what the model wrote, so ask first.
+      setDirty(true);
+      onChatDraftClose();
+    }
+  }, [chatDraft, onChatDraftClose, skills]);
+
   const closeEditor = () => {
     setDirty(false);
     setConfirmingDiscard(false);
@@ -97,6 +115,7 @@ export function SkillsDialog({
     }
 
     closeEditor();
+    onChatDraftClose();
     onOpenChange(nextOpen);
   };
 
@@ -135,16 +154,34 @@ export function SkillsDialog({
       <DialogContent className="flex max-h-[82vh] flex-col gap-4 p-5 sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
-            {draft ? (draft.path ? `Edit ${draft.name}` : "New skill") : "Skills"}
+            {chatDraft
+              ? "Save chat as a skill"
+              : draft
+                ? draft.path
+                  ? `Edit ${draft.name}`
+                  : "New skill"
+                : "Skills"}
           </DialogTitle>
           <DialogDescription>
-            {draft
+            {chatDraft
+              ? "You can check and change everything before it is saved."
+              : draft
               ? "Write the steps the way you would explain them to a new colleague."
               : "Saved ways of doing a task. Type / in a message to use one, or let the agent pick it when it fits."}
           </DialogDescription>
         </DialogHeader>
 
-        {draft ? (
+        {chatDraft ? (
+          <div className="flex flex-col items-center gap-4 py-14" role="status">
+            <Loader2 className="size-6 animate-spin text-muted-foreground" />
+            <p className="text-sm text-muted-foreground">
+              Reading this chat and writing down the steps…
+            </p>
+            <Button onClick={() => changeOpen(false)} variant="outline">
+              Cancel
+            </Button>
+          </div>
+        ) : draft ? (
           <SkillEditor
             confirmingDiscard={confirmingDiscard}
             draft={draft}
@@ -281,7 +318,7 @@ export function SkillsDialog({
                                   <DropdownMenuItem
                                     onSelect={() =>
                                       openEditor({
-                                        name: copyName(skill.name, skills),
+                                        name: freeName(`my-${skill.name}`, skills),
                                         description: skill.description,
                                         instructions: skill.instructions,
                                         scope: "personal",

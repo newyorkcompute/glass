@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld("glass", {
   sendChatMessage: (payload) => ipcRenderer.invoke("chat:send", payload),
   listSkills: () => ipcRenderer.invoke("skills:list"),
   createSkill: (payload) => ipcRenderer.invoke("skills:create", payload),
+  draftSkill: (payload) => ipcRenderer.invoke("skills:draft", payload),
   updateSkill: (payload) => ipcRenderer.invoke("skills:update", payload),
   deleteSkill: (skillPath) => ipcRenderer.invoke("skills:delete", skillPath),
   importSkill: (kind) => ipcRenderer.invoke("skills:import", kind),

@@ -33,6 +33,7 @@ import {
   savedKeys,
 } from "./runtime-config.mjs";
 import { createSecretStore } from "./secrets.mjs";
+import { draftSkillFromChat, isDraftSession } from "./skill-draft.mjs";
 import {
   builtinSkillsConfig,
   registerSkillHandlers,
@@ -511,7 +512,7 @@ async function ensureEventSubscription() {
 
         const normalized = normalizeEventPayload(event.payload);
 
-        if (normalized) {
+        if (normalized && !isDraftSession(normalized.sessionID)) {
           trackEvent(client, normalized, event.directory);
           sendOpencodeEvent(normalized);
         }
@@ -934,6 +935,18 @@ async function sendPrompt(_event, payload = {}) {
   };
 }
 
+async function draftSkill(_event, payload = {}) {
+  const directory = getWorkspaceDirectory();
+  const model = await configureModel(payload.settings);
+
+  return draftSkillFromChat({
+    client: await getReadyClient(),
+    directory,
+    model,
+    sessionID: payload.sessionID,
+  });
+}
+
 async function abortSession(_event, sessionID) {
   if (!sessionID) {
     throw new Error("No session ID provided.");
@@ -1009,6 +1022,7 @@ ipcMain.handle("question:reply", replyQuestion);
 ipcMain.handle("secrets:get", getSecrets);
 ipcMain.handle("secrets:set", setSecrets);
 ipcMain.handle("chat:send", sendPrompt);
+ipcMain.handle("skills:draft", draftSkill);
 registerSkillHandlers({
   getWindow: () => mainWindow,
   getWorkspace: () => activeWorkspacePath,
