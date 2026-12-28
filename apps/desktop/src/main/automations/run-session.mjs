@@ -46,6 +46,7 @@ export async function runAutomationSession({
   pollMs = 2000,
   prompt,
   signal,
+  skillPart = null,
   startTimeoutMs = 60_000,
   title,
 }) {
@@ -80,7 +81,7 @@ export async function runAutomationSession({
       agent: "build",
       model,
       system: UNATTENDED_NOTE,
-      parts: [{ type: "text", text: prompt }],
+      parts: [{ type: "text", text: prompt }, ...(skillPart ? [skillPart] : [])],
     });
 
     if (sent.error) {

@@ -18,8 +18,8 @@ single desktop app.
   by workspace with git branch context.
 - **Tool permissions** — Three modes (Default, Auto-review, Full access) with an
   interactive approval dialog for non-readonly actions.
-- **Automations** — Run a prompt on a schedule, on your own computer, while Glass
-  is open. Each one has its own limits on what it may do unattended, plus a run
+- **Automations** — Run a prompt or a skill on a schedule, on your own computer,
+  while Glass is open. Each one has its own limits on what it may do unattended, plus a run
   history and notifications.
 - **Session management** — Create, rename, delete, and search sessions via a
   command palette (Cmd+K).

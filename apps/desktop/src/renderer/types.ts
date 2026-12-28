@@ -163,6 +163,7 @@ export type AutomationInput = {
   schedule: AutomationSchedule;
   access: AutomationAccess;
   workspacePath: string | null;
+  skillPath: string | null;
   model: ChatSettings;
 };
 

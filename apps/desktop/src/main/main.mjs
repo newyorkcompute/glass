@@ -1058,6 +1058,10 @@ async function executeAutomation({ automation, run, signal, onSession }) {
     throw new Error(`The folder ${directory} could not be found.`);
   }
 
+  // Fails the run if the skill was deleted or renamed since.
+  const skillPart = automation.skillPath
+    ? await skillPromptPart(automation.skillPath, automation.workspacePath)
+    : null;
   const model = await configureModel(automation.model);
   const client = await getReadyClient();
   await reloadSkillsIfChanged(client, directory);
@@ -1074,6 +1078,7 @@ async function executeAutomation({ automation, run, signal, onSession }) {
     },
     prompt: automation.prompt,
     signal,
+    skillPart,
     title: `${automation.name} · ${new Date(run.startedAt).toLocaleString([], {
       dateStyle: "medium",
       timeStyle: "short",
