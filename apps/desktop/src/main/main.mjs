@@ -56,6 +56,7 @@ import {
   reloadSkillsIfChanged,
   skillPromptPart,
 } from "./skills-ipc.mjs";
+import { createSpending } from "./spending.mjs";
 import { registerWorkHandlers } from "./work-ipc.mjs";
 import { visibleMessages } from "./work-data.mjs";
 
@@ -576,6 +577,12 @@ async function ensureEventSubscription() {
 
         const payload = normalizeEventPayload(event.payload);
 
+        if (payload?.type === "message.updated") {
+          spending.record(payload.info, event.directory).catch((error) => {
+            appendLog("glass", `Could not save spending: ${formatError(error)}`);
+          });
+        }
+
         if (payload && !isDraftSession(payload.sessionID)) {
           const normalized = addToolInput(payload);
           trackEvent(client, normalized, event.directory);
@@ -844,6 +851,8 @@ async function getReadyClient() {
 
 async function configureModel(settings = {}) {
   const selection = splitModelSelection(settings);
+  // Every chat, skill draft and automation passes through here before it runs.
+  await spending.requireWithinLimit({ free: settings.provider === "custom" });
 
   if (settings.provider === "custom") {
     const baseUrl = normalizeBaseUrl(settings.baseUrl);
@@ -1085,6 +1094,43 @@ async function renameSession(_event, payload = {}) {
     "Renaming session"
   );
 }
+
+// ---------------------------------------------------------------------------
+// Spending: what model replies cost, and the monthly limit
+// ---------------------------------------------------------------------------
+
+const spending = createSpending({
+  folder: path.join(app.getPath("userData"), "spending"),
+  homeFolder: getLocalDirectory(),
+  onChange: (summary) => mainWindow?.webContents.send("spending:changed", summary),
+  onLimitReached: (reply) => {
+    mainWindow?.webContents.send("spending:limitReached");
+    stopAtLimit(reply).catch((error) => {
+      appendLog("glass", `Could not stop at the spending limit: ${formatError(error)}`);
+    });
+  },
+});
+
+/** Stops the whole chat a reply belongs to, also when a helper it started sent the reply. */
+async function stopAtLimit({ sessionID, directory }) {
+  const client = await getReadyClient();
+  let session = unwrap(await client.session.get({ sessionID, directory }), "Loading session");
+
+  while (session.parentID) {
+    session = unwrap(
+      await client.session.get({ sessionID: session.parentID, directory }),
+      "Loading session"
+    );
+  }
+
+  unwrap(await client.session.abort({ sessionID: session.id, directory }), "Stopping the chat");
+}
+
+ipcMain.handle("spending:get", () => spending.summary());
+ipcMain.handle("spending:chat", async (_event, sessionID) =>
+  spending.chat(await getReadyClient(), sessionID, getWorkspaceDirectory())
+);
+ipcMain.handle("spending:setLimit", (_event, limit) => spending.setLimit(limit));
 
 // ---------------------------------------------------------------------------
 // Automations: prompts that run on a schedule while Glass is open

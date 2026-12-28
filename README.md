@@ -25,6 +25,8 @@ single desktop app.
 - **Automations** — Run a prompt or a skill on a schedule, on your own computer,
   while Glass is open. Each one has its own limits on what it may do unattended, plus a run
   history and notifications.
+- **Spending** — See what each chat and the month cost, by folder and model, and
+  set a monthly limit that stops chats and automations.
 - **Finished work** — Preview the files a chat made or changed, review each
   change, and undo a message together with its file changes.
 - **Session management** — Create, rename, delete, and search sessions via a

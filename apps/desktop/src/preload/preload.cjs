@@ -63,6 +63,19 @@ contextBridge.exposeInMainWorld("glass", {
     ipcRenderer.on("memory:changed", handler);
     return () => ipcRenderer.removeListener("memory:changed", handler);
   },
+  getSpending: () => ipcRenderer.invoke("spending:get"),
+  getChatSpending: (sessionID) => ipcRenderer.invoke("spending:chat", sessionID),
+  setSpendingLimit: (limit) => ipcRenderer.invoke("spending:setLimit", limit),
+  onSpendingChanged: (callback) => {
+    const handler = (_event, summary) => callback(summary);
+    ipcRenderer.on("spending:changed", handler);
+    return () => ipcRenderer.removeListener("spending:changed", handler);
+  },
+  onSpendingLimitReached: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on("spending:limitReached", handler);
+    return () => ipcRenderer.removeListener("spending:limitReached", handler);
+  },
   getWork: (sessionID) => ipcRenderer.invoke("work:get", sessionID),
   previewFile: (filePath) => ipcRenderer.invoke("work:preview", filePath),
   openFile: (filePath) => ipcRenderer.invoke("work:open", filePath),

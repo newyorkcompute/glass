@@ -139,6 +139,7 @@ import {
 } from "@/components/connections-dialog";
 import { useConnections } from "@/lib/use-connections";
 import { ipcErrorMessage } from "@/lib/ipc-error";
+import { SpendingButton } from "@/components/spending/spending-button";
 import { TurnFiles, UndoneNotice } from "@/components/work/turn-files";
 import { useSessionWork } from "@/components/work/use-session-work";
 import { WorkPanel } from "@/components/work/work-panel";
@@ -276,7 +277,7 @@ const integrations = [
 
 function getErrorMessage(error: unknown) {
   if (error instanceof Error) {
-    return error.message;
+    return ipcErrorMessage(error);
   }
 
   if (typeof error === "string") {
@@ -1795,6 +1796,7 @@ export function App() {
                   </Button>
                 )}
                 <RuntimeBadge status={runtimeStatus} />
+                <SpendingButton sessionID={opencodeSessionId} />
                 {opencodeSessionId && (
                   <Button
                     aria-label="Files"
