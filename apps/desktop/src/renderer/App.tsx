@@ -19,6 +19,7 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  PanelRight,
   Pencil,
   Plug,
   Plus,
@@ -131,6 +132,9 @@ import {
   type ChatView,
 } from "@/lib/chat-state";
 import { ipcErrorMessage } from "@/lib/ipc-error";
+import { TurnFiles, UndoneNotice } from "@/components/work/turn-files";
+import { useSessionWork } from "@/components/work/use-session-work";
+import { WorkPanel } from "@/components/work/work-panel";
 import { cn } from "@/lib/utils";
 import { toast, Toaster } from "sonner";
 import type {
@@ -1229,6 +1233,68 @@ export function App() {
     });
   };
 
+  const { work, refresh: refreshWork } = useSessionWork(opencodeSessionId);
+  const [workOpen, setWorkOpen] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<string | null>(null);
+  // The message undo last put back in the prompt box, so restoring can clear it.
+  const undoneText = useRef("");
+
+  const showFile = (filePath: string | null) => {
+    setSelectedFile(filePath);
+    setWorkOpen(true);
+  };
+
+  const reloadChat = async () => {
+    if (!opencodeSessionId) return;
+    await openView({
+      sessionID: opencodeSessionId,
+      workspacePath: workspaceContext.hasWorkspace ? workspaceContext.path : null,
+    });
+    await refreshWork();
+  };
+
+  const undoFrom = async (messageID: string) => {
+    if (!opencodeSessionId) return;
+    try {
+      const { text } = await window.glass.undoFrom({
+        sessionID: opencodeSessionId,
+        messageID,
+      });
+      await reloadChat();
+      const previous = undoneText.current;
+      undoneText.current = text;
+      setInput((current) => (!current || current === previous ? text : current));
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    }
+  };
+
+  const redo = async () => {
+    if (!opencodeSessionId) return;
+    try {
+      await window.glass.redo(opencodeSessionId);
+      await reloadChat();
+      setInput((current) => (current === undoneText.current ? "" : current));
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    }
+  };
+
+  const enableUndo = async () => {
+    try {
+      await window.glass.enableUndo();
+      await Promise.all([refreshWork(), refreshWorkspaceContext()]);
+      toast.success("Undo is on for new changes in this folder.");
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    }
+  };
+
+  const undoneNotice =
+    work && work.undoneMessages > 0 && !isStreaming ? (
+      <UndoneNotice count={work.undoneMessages} onRedo={() => void redo()} />
+    ) : null;
+
   const canNavigateBack = navigationState.index > 0;
   const canNavigateForward = navigationState.index < navigationState.history.length - 1;
 
@@ -1712,6 +1778,20 @@ export function App() {
                   </Button>
                 )}
                 <RuntimeBadge status={runtimeStatus} />
+                {opencodeSessionId && (
+                  <Button
+                    aria-label="Files"
+                    aria-pressed={workOpen}
+                    className="text-zinc-600 dark:text-zinc-300"
+                    onClick={() => setWorkOpen((open) => !open)}
+                    size="sm"
+                    title="Files from this chat"
+                    variant="ghost"
+                  >
+                    <PanelRight className="size-4" />
+                    {work && work.files.length > 0 ? work.files.length : null}
+                  </Button>
+                )}
                 {!runtimeStatus?.running && (
                   <Button
                     className="border border-black/6 bg-[#ebe5da] text-zinc-700 hover:bg-[#e4ddcf] dark:border-white/8 dark:bg-white/6 dark:text-zinc-100 dark:hover:bg-white/10"
@@ -1743,6 +1823,20 @@ export function App() {
                           <UserMessageParts message={message} />
                         )}
                       </MessageContent>
+                      {work?.turns.map((turn) =>
+                        turn.assistantMessageIDs.at(-1) === message.id &&
+                        !(isStreaming && message.id === messages.at(-1)?.id) ? (
+                          <TurnFiles
+                            disabled={isStreaming}
+                            isLatest={message.id === messages.at(-1)?.id}
+                            key={turn.messageID}
+                            onOpen={showFile}
+                            onShowAll={() => showFile(null)}
+                            onUndo={() => void undoFrom(turn.messageID)}
+                            turn={turn}
+                          />
+                        ) : null
+                      )}
                     </Message>
                   ))}
                 </ConversationContent>
@@ -1754,6 +1848,7 @@ export function App() {
                   <h1 className="mb-10 text-center text-3xl font-medium tracking-tight text-zinc-900 dark:text-zinc-100">
                     What should Glass help with today?
                   </h1>
+                  {undoneNotice && <div className="mb-3">{undoneNotice}</div>}
                   <PromptBox
                     chatStatus={chatStatus}
                     chooseWorkspace={chooseWorkspace}
@@ -1783,7 +1878,8 @@ export function App() {
             )}
 
             {(messages.length > 0 || loadingView) && (
-              <div className="mx-auto w-full max-w-3xl px-6 pb-6">
+              <div className="mx-auto grid w-full max-w-3xl gap-2 px-6 pb-6">
+                {undoneNotice}
                 <PromptBox
                   chatStatus={chatStatus}
                   chooseWorkspace={chooseWorkspace}
@@ -1810,6 +1906,15 @@ export function App() {
               </div>
             )}
           </main>
+          {workOpen && opencodeSessionId && (
+            <WorkPanel
+              onClose={() => setWorkOpen(false)}
+              onEnableUndo={() => void enableUndo()}
+              onSelect={setSelectedFile}
+              selectedPath={selectedFile}
+              work={work}
+            />
+          )}
         </div>
       </div>
       <CommandPalette

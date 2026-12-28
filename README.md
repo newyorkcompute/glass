@@ -21,6 +21,8 @@ single desktop app.
 - **Automations** — Run a prompt on a schedule, on your own computer, while Glass
   is open. Each one has its own limits on what it may do unattended, plus a run
   history and notifications.
+- **Finished work** — Preview the files a chat made or changed, review each
+  change, and undo a message together with its file changes.
 - **Session management** — Create, rename, delete, and search sessions via a
   command palette (Cmd+K).
 - **Keyboard-first** — Global shortcuts for new chat, focus prompt, stop
