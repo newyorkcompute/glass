@@ -18,7 +18,7 @@ import net from "node:net";
 import path from "node:path";
 
 import { createAppearance } from "./appearance.mjs";
-import { permissionRulesForAccess } from "./automations/permissions.mjs";
+import { memoryFilesPattern, permissionRulesForAccess } from "./automations/permissions.mjs";
 import { runAutomationSession } from "./automations/run-session.mjs";
 import { createAutomationScheduler } from "./automations/scheduler.mjs";
 import { createAutomationStore } from "./automations/store.mjs";
@@ -1300,10 +1300,13 @@ async function executeAutomation({ automation, run, signal, onSession }) {
       automationSessionIDs.add(sessionID);
       onSession(sessionID);
     },
-    permission: permissionRulesForAccess(
-      automation.access,
-      connections.readOnlyPermissions()
-    ),
+    memoryPrompt: automation.useMemory
+      ? await memory.prepareRun(automation.workspacePath)
+      : undefined,
+    permission: permissionRulesForAccess(automation.access, {
+      connectedReadTools: connections.readOnlyPermissions(),
+      protectedFiles: memoryFilesPattern(memory.directory, app.getPath("home")),
+    }),
     prompt: automation.prompt,
     signal,
     skillPart,

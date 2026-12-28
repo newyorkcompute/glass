@@ -32,6 +32,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
   accessOptions,
@@ -39,6 +40,7 @@ import {
   describeSchedule,
   formatMoment,
   isRunActive,
+  memoryRisks,
   runStatusLabels,
 } from "@/lib/automations";
 import { ipcErrorMessage } from "@/lib/ipc-error";
@@ -91,7 +93,7 @@ export function AutomationsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="max-h-[94vh] overflow-y-auto sm:max-w-xl">
         {editing ? (
           <AutomationForm
             automation={editing === "new" ? null : editing}
@@ -364,6 +366,7 @@ function AutomationForm({
           access: automation.access,
           workspacePath: automation.workspacePath,
           skillPath: automation.skillPath,
+          useMemory: automation.useMemory ?? false,
           model: automation.model,
         }
       : {
@@ -373,14 +376,19 @@ function AutomationForm({
           access: "read-only",
           workspacePath: workspaceContext.path || null,
           skillPath: null,
+          useMemory: true,
           model: currentModel,
         }
   );
   const [saving, setSaving] = useState(false);
   const [skills, setSkills] = useState<Skill[] | null>(null);
+  const [memoryEnabled, setMemoryEnabled] = useState(true);
 
   useEffect(() => {
     void window.glass.listSkills().then(setSkills, reportError);
+    void window.glass
+      .getMemory(null)
+      .then((memory) => setMemoryEnabled(memory.enabled), reportError);
   }, []);
 
   // The list covers the open folder, whose own skills only work in that folder.
@@ -536,6 +544,26 @@ function AutomationForm({
         >
           {accessOptions[values.access].description}
         </p>
+      </div>
+
+      <div className="flex items-start justify-between gap-6">
+        <div className="grid gap-2">
+          <Label htmlFor="automation-memory">Use memory</Label>
+          <p className="text-xs text-muted-foreground" id="automation-memory-description">
+            {!memoryEnabled
+              ? "Memory is off for all of Glass, so runs don't use it. You can turn it on in the Memory window."
+              : values.useMemory
+                ? `Each run is given what Glass remembers about you${values.workspacePath ? " and this folder" : ""}. ${memoryRisks[values.access]}`
+                : `Runs aren't given what Glass remembers about you${values.workspacePath ? " or this folder" : ""}.`}
+          </p>
+        </div>
+        <Switch
+          aria-describedby="automation-memory-description"
+          checked={memoryEnabled && Boolean(values.useMemory)}
+          disabled={!memoryEnabled}
+          id="automation-memory"
+          onCheckedChange={(useMemory) => update({ useMemory })}
+        />
       </div>
 
       <div className="flex min-h-7 items-center justify-between gap-3 text-xs text-muted-foreground">

@@ -43,11 +43,11 @@ export function createMemory({ directory, log = () => {}, onChange }) {
     connectedDirectories.delete(chatDirectory);
   }
 
+  const report = (error) =>
+    log(`Memory problem: ${error?.message ?? JSON.stringify(error)}`);
+
   // Memory is an extra: a problem with it is logged and the chat carries on.
   async function prepare(client, { directory: chatDirectory, workspacePath = null }) {
-    const report = (error) =>
-      log(`Memory problem: ${error?.message ?? JSON.stringify(error)}`);
-
     try {
       const enabled = await store.isEnabled();
       await (enabled
@@ -55,6 +55,18 @@ export function createMemory({ directory, log = () => {}, onChange }) {
         : disconnectTools(client, chatDirectory)
       ).catch(report);
       return enabled ? await store.systemPrompt(workspacePath) : undefined;
+    } catch (error) {
+      report(error);
+      return undefined;
+    }
+  }
+
+  /** The system prompt text for a scheduled run, or undefined. Adds no tools. */
+  async function prepareRun(workspacePath = null) {
+    try {
+      return (await store.isEnabled())
+        ? await store.readOnlySystemPrompt(workspacePath)
+        : undefined;
     } catch (error) {
       report(error);
       return undefined;
@@ -74,5 +86,5 @@ export function createMemory({ directory, log = () => {}, onChange }) {
     await server?.close();
   }
 
-  return { ...store, close, overview, prepare };
+  return { ...store, close, overview, prepare, prepareRun };
 }

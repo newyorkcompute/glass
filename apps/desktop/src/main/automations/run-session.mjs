@@ -38,6 +38,7 @@ export async function runAutomationSession({
   client,
   directory,
   formatError,
+  memoryPrompt,
   model,
   onSession,
   permission,
@@ -78,7 +79,7 @@ export async function runAutomationSession({
       directory,
       agent: "build",
       model,
-      system: UNATTENDED_NOTE,
+      system: [UNATTENDED_NOTE, memoryPrompt].filter(Boolean).join("\n\n"),
       parts: [{ type: "text", text: prompt }, ...(skillPart ? [skillPart] : [])],
     });
 

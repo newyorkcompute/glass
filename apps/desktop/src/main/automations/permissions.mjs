@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import { memoryPermissions } from "../memory/server.mjs";
 
 // Nobody is there to answer a prompt during a scheduled run, so every rule is
@@ -20,8 +22,27 @@ function rule(permission, action, pattern = "*") {
   return { permission, pattern, action };
 }
 
-/** `connectedReadTools` are connected tools that only read. */
-export function permissionRulesForAccess(access, connectedReadTools = []) {
+/**
+ * Matches the memory files however opencode writes their path: in full, or
+ * relative to the project or home folder.
+ */
+export function memoryFilesPattern(memoryDirectory, homeDirectory) {
+  const relative = path.relative(homeDirectory, memoryDirectory);
+  const outsideHome = relative.startsWith("..") || path.isAbsolute(relative);
+  const location = (outsideHome ? memoryDirectory : relative).replaceAll("\\", "/");
+  return `*${location.replace(/^\/+/, "")}/*`;
+}
+
+/**
+ * `connectedReadTools` are connected tools that only read. `protectedFiles` is
+ * a pattern for files that a run may not edit at any level.
+ */
+export function permissionRulesForAccess(
+  access,
+  { connectedReadTools = [], protectedFiles } = {}
+) {
+  const protection = protectedFiles ? [rule("edit", "deny", protectedFiles)] : [];
+
   if (access === "full-access") {
     return [
       rule("*", "allow"),
@@ -30,6 +51,7 @@ export function permissionRulesForAccess(access, connectedReadTools = []) {
       rule("doom_loop", "deny"),
       // A page or file read in the run could plant a memory with nobody there to notice.
       ...memoryPermissions.map((permission) => rule(permission, "deny")),
+      ...protection,
     ];
   }
 
@@ -46,5 +68,6 @@ export function permissionRulesForAccess(access, connectedReadTools = []) {
     rule("read", "deny", "*.env"),
     rule("read", "deny", "*.env.*"),
     rule("read", "allow", "*.env.example"),
+    ...protection,
   ];
 }

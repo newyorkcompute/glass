@@ -226,3 +226,29 @@ test("a tool problem does not stop the chat or hide saved memory", async () => {
   assert.match(logs[0], /offline/);
   await memory.close();
 });
+
+test("a scheduled run gets memory to read, without the tools or advice to change it", async () => {
+  const logs = [];
+  const memory = createMemory({ directory, log: (line) => logs.push(line) });
+  assert.equal(await memory.prepareRun(project), undefined);
+
+  await memory.save("Likes tea");
+  await memory.save("Ships on Fridays", { workspacePath: project });
+  await memory.save("Secret plan", { workspacePath: "/other" });
+
+  const prompt = await memory.prepareRun(project);
+  assert.match(prompt, /Likes tea/);
+  assert.match(prompt, /Ships on Fridays/);
+  assert.match(prompt, /cannot change memory/);
+  assert.doesNotMatch(prompt, /Secret plan|remember tool/);
+  assert.doesNotMatch(await memory.prepareRun(), /Ships on Fridays/);
+
+  await memory.setEnabled(false);
+  assert.equal(await memory.prepareRun(project), undefined);
+
+  await memory.setEnabled(true);
+  await rm(aboutYou());
+  await mkdir(aboutYou());
+  assert.equal(await memory.prepareRun(project), undefined);
+  assert.equal(logs.length, 1);
+});
