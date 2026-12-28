@@ -4,6 +4,8 @@ import path from "node:path";
 import { defineConfig } from "vite";
 
 export default defineConfig({
+  // The built app loads index.html over file://, where absolute asset URLs do not resolve.
+  base: "./",
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
