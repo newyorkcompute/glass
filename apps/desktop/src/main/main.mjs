@@ -1,12 +1,23 @@
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { access, readFile, writeFile } from "node:fs/promises";
-import { app, BrowserWindow, dialog, ipcMain, net as electronNet, safeStorage } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  net as electronNet,
+  Notification,
+  safeStorage,
+} from "electron";
 import { createOpencodeClient } from "@opencode-ai/sdk/v2/client";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
 import path from "node:path";
 
+import { runAutomationSession } from "./automations/run-session.mjs";
+import { createAutomationScheduler } from "./automations/scheduler.mjs";
+import { createAutomationStore } from "./automations/store.mjs";
 import {
   formatError,
   messageSummary,
@@ -53,6 +64,8 @@ let recentWorkspacePaths = [workspaceRoot];
 const sessionPermissionModes = new Map();
 // Which folder each waiting request came from. opencode needs it with the answer.
 const requestDirectories = new Map();
+// Chats started by an automation, and their subagents.
+const automationSessionIDs = new Set();
 // Text of replies still being written, by session and part.
 const liveText = new Map();
 // Keeps other programs and web pages on this computer from controlling the agent.
@@ -158,6 +171,14 @@ function createWindow() {
       nodeIntegration: false,
       preload: path.join(__dirname, "../preload/preload.cjs"),
     },
+  });
+
+  const createdWindow = mainWindow;
+  createdWindow.on("closed", () => {
+    // On macOS Glass, and its automations, keep running without a window.
+    if (mainWindow === createdWindow) {
+      mainWindow = undefined;
+    }
   });
 
   if (process.env.ELECTRON_RENDERER_URL) {
@@ -453,6 +474,10 @@ function trackEvent(client, event, directory) {
       if (parentMode) {
         sessionPermissionModes.set(event.sessionID, parentMode);
       }
+
+      if (automationSessionIDs.has(event.info?.parentID)) {
+        automationSessionIDs.add(event.sessionID);
+      }
       return;
     }
     case "message.part.delta": {
@@ -506,6 +531,15 @@ async function ensureEventSubscription() {
 
         if (normalized) {
           trackEvent(client, normalized, event.directory);
+
+          // Automation runs refuse these themselves, so the window never asks.
+          if (
+            normalized.type === "permission.asked" &&
+            automationSessionIDs.has(normalized.sessionID)
+          ) {
+            continue;
+          }
+
           sendOpencodeEvent(normalized);
         }
       }
@@ -636,6 +670,7 @@ async function hasRunningSession(client) {
     getWorkspaceDirectory(),
     getLocalDirectory(),
     ...recentWorkspacePaths,
+    ...automations.list().map(automationDirectory),
   ]);
 
   for (const directory of directories) {
@@ -976,6 +1011,105 @@ async function renameSession(_event, payload = {}) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Automations: prompts that run on a schedule while Glass is open
+// ---------------------------------------------------------------------------
+
+const automations = createAutomationScheduler({
+  store: createAutomationStore(path.join(app.getPath("userData"), "automations.json")),
+  execute: executeAutomation,
+  onChange: (list) => mainWindow?.webContents.send("automations:changed", list),
+  onError: (error) => appendLog("glass", `Automation error: ${formatError(error)}`),
+  onFinished: notifyAutomationFinished,
+});
+
+function automationDirectory(automation) {
+  return automation.workspacePath ?? getLocalDirectory();
+}
+
+async function executeAutomation({ automation, run, signal, onSession }) {
+  const directory = automationDirectory(automation);
+
+  if (!(await pathExists(directory))) {
+    throw new Error(`The folder ${directory} could not be found.`);
+  }
+
+  const model = await configureModel(automation.model);
+  const client = await getReadyClient();
+
+  return runAutomationSession({
+    access: automation.access,
+    client,
+    directory,
+    formatError,
+    model,
+    onSession: (sessionID) => {
+      automationSessionIDs.add(sessionID);
+      onSession(sessionID);
+    },
+    prompt: automation.prompt,
+    signal,
+    title: `${automation.name} · ${new Date(run.startedAt).toLocaleString([], {
+      dateStyle: "medium",
+      timeStyle: "short",
+    })}`,
+  });
+}
+
+function notifyAutomationFinished({ automation, run, pausedAfterFailures }) {
+  if (run.status === "stopped" || !Notification.isSupported()) {
+    return;
+  }
+
+  const succeeded = run.status === "succeeded";
+  const detail = (succeeded ? run.summary : run.error) ?? "";
+  const notification = new Notification({
+    title: succeeded ? automation.name : `${automation.name} did not finish`,
+    body: pausedAfterFailures
+      ? `Paused after repeated failures. ${detail}`
+      : detail.slice(0, 200) || "Finished.",
+  });
+
+  notification.on("click", () => {
+    openAutomationRun({ sessionID: run.sessionID, workspacePath: automation.workspacePath });
+  });
+  notification.show();
+}
+
+function openAutomationRun(target) {
+  const send = () => {
+    if (target.sessionID) {
+      mainWindow?.webContents.send("automation:open", target);
+    }
+  };
+
+  if (mainWindow) {
+    focusMainWindow();
+    send();
+    return;
+  }
+
+  createWindow();
+  mainWindow.webContents.once("did-finish-load", send);
+}
+
+function focusMainWindow() {
+  if (mainWindow?.isMinimized()) {
+    mainWindow.restore();
+  }
+  mainWindow?.show();
+  mainWindow?.focus();
+}
+
+ipcMain.handle("automations:list", () => automations.list());
+ipcMain.handle("automations:save", (_event, input) => automations.save(input));
+ipcMain.handle("automations:setEnabled", (_event, { id, enabled }) =>
+  automations.setEnabled(id, enabled)
+);
+ipcMain.handle("automations:delete", (_event, id) => automations.remove(id));
+ipcMain.handle("automations:run", (_event, id) => automations.runNow(id));
+ipcMain.handle("automations:stop", (_event, id) => automations.stopRun(id));
+
 ipcMain.handle("runtime:status", async () => {
   const check = await checkOpencodeInstalled();
   return getRuntimeStatus({ check });
@@ -999,8 +1133,24 @@ ipcMain.handle("secrets:get", getSecrets);
 ipcMain.handle("secrets:set", setSecrets);
 ipcMain.handle("chat:send", sendPrompt);
 
+// A second copy of Glass would run every automation twice.
+const isOnlyInstance = app.requestSingleInstanceLock();
+
+if (!isOnlyInstance) {
+  app.quit();
+}
+
+app.on("second-instance", focusMainWindow);
+
 app.whenReady().then(() => {
+  if (!isOnlyInstance) {
+    return;
+  }
+
   createWindow();
+  automations.start().catch((error) => {
+    appendLog("glass", `Could not start automations: ${formatError(error)}`);
+  });
   mainWindow.webContents.once("did-finish-load", () => {
     void startOpencode().then((status) => {
       mainWindow?.webContents.send("opencode:status", status);
@@ -1026,6 +1176,7 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", () => {
+  automations.stop();
   stopEventSubscription();
   if (opencodeProcess && !opencodeProcess.killed) {
     opencodeProcess.kill("SIGTERM");

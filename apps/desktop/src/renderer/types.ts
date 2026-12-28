@@ -111,6 +111,54 @@ export type SendChatMessageResult = {
   sessionID: string;
 };
 
+export type AutomationAccess = "read-only" | "edit-files" | "full-access";
+
+export type AutomationSchedule =
+  | { type: "interval"; hours: number }
+  | { type: "weekly"; days: number[]; time: string };
+
+export type AutomationRun = {
+  id: string;
+  trigger: "schedule" | "catch-up" | "manual";
+  status:
+    | "queued"
+    | "running"
+    | "succeeded"
+    | "failed"
+    | "timed-out"
+    | "stopped"
+    | "interrupted";
+  queuedAt: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+  sessionID: string | null;
+  summary: string | null;
+  error: string | null;
+};
+
+export type AutomationInput = {
+  id?: string;
+  name: string;
+  prompt: string;
+  schedule: AutomationSchedule;
+  access: AutomationAccess;
+  workspacePath: string | null;
+  model: ChatSettings;
+};
+
+export type Automation = Omit<AutomationInput, "id"> & {
+  id: string;
+  enabled: boolean;
+  createdAt: number;
+  nextRunAt: number | null;
+  runs: AutomationRun[];
+};
+
+export type AutomationRunTarget = {
+  sessionID: string;
+  workspacePath: string | null;
+};
+
 export type OpencodeEvent =
   | { type: "chat.started"; sessionID: string; clientRequestID: string }
   | {
@@ -235,6 +283,17 @@ export type GlassBridge = {
   sendChatMessage: (
     payload: SendChatMessagePayload
   ) => Promise<SendChatMessageResult>;
+  listAutomations: () => Promise<Automation[]>;
+  saveAutomation: (payload: AutomationInput) => Promise<Automation[]>;
+  setAutomationEnabled: (payload: {
+    id: string;
+    enabled: boolean;
+  }) => Promise<Automation[]>;
+  deleteAutomation: (id: string) => Promise<Automation[]>;
+  runAutomation: (id: string) => Promise<Automation[]>;
+  stopAutomation: (id: string) => Promise<Automation[]>;
+  onAutomationsChanged: (callback: (automations: Automation[]) => void) => () => void;
+  onAutomationOpen: (callback: (target: AutomationRunTarget) => void) => () => void;
   onOpencodeLog: (callback: (log: RuntimeLog) => void) => () => void;
   onOpencodeStatus: (callback: (status: RuntimeStatus) => void) => () => void;
   onOpencodeEvent: (callback: (event: OpencodeEvent) => void) => () => void;
