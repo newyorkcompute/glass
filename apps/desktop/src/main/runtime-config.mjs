@@ -76,7 +76,7 @@ export function resolveUpstream(providerID, { secrets, custom }) {
 }
 
 /** A provider with no saved key is left alone, so an existing opencode login keeps working. */
-export function buildRuntimeConfig({ secrets, custom, gatewayUrl, gatewayToken }) {
+export function buildRuntimeConfig({ secrets, custom, gatewayUrl, gatewayToken, mcp }) {
   const provider = {};
 
   for (const providerID of Object.keys(builtInProviders)) {
@@ -98,5 +98,5 @@ export function buildRuntimeConfig({ secrets, custom, gatewayUrl, gatewayToken }
     };
   }
 
-  return { provider };
+  return mcp ? { provider, mcp } : { provider };
 }

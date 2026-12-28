@@ -1,12 +1,13 @@
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { access, readFile, writeFile } from "node:fs/promises";
-import { app, BrowserWindow, dialog, ipcMain, net as electronNet, safeStorage } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, net as electronNet, safeStorage, shell } from "electron";
 import { createOpencodeClient } from "@opencode-ai/sdk/v2/client";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
 import path from "node:path";
 
+import { createConnections } from "./connections/index.mjs";
 import {
   formatError,
   messageSummary,
@@ -127,9 +128,32 @@ async function readRuntimeConfig() {
       custom: await readCustomProvider(),
       gatewayUrl: await startGateway(),
       gatewayToken: gateway.token,
+      mcp: await connections.start(),
     })
   );
 }
+
+// ---------------------------------------------------------------------------
+// Connections — email, calendar, Slack and other tools
+// ---------------------------------------------------------------------------
+
+function openInBrowser(target) {
+  const url = new URL(target);
+  const local =
+    url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
+  if (url.protocol !== "https:" && !local) {
+    throw new Error("Glass only opens secure web addresses.");
+  }
+  return shell.openExternal(url.toString());
+}
+
+const connections = createConnections({
+  load: async () => (await readSecrets()).connections,
+  save: (value) => writeSecrets({ connections: value }),
+  openUrl: openInBrowser,
+  log: (message) => appendLog("connections", message),
+  onChange: (list) => mainWindow?.webContents.send("connections:changed", list),
+});
 
 function getOpencodeUrl() {
   return opencodePort ? `http://127.0.0.1:${opencodePort}` : null;
@@ -827,7 +851,6 @@ async function sendPrompt(_event, payload = {}) {
   const text = String(payload.text ?? "").trim();
   const attachments = safePromptAttachments(payload.attachments);
   const permissionMode = normalizePermissionMode(payload.permissionMode);
-  const permission = permissionRulesForMode(permissionMode);
 
   if (!text && attachments.length === 0) {
     throw new Error("Prompt cannot be empty.");
@@ -835,6 +858,11 @@ async function sendPrompt(_event, payload = {}) {
 
   const model = await configureModel(payload.settings);
   const client = await getReadyClient();
+  await connections.settled();
+  const permission = permissionRulesForMode(
+    permissionMode,
+    connections.readOnlyPermissions()
+  );
   const sessionID =
     payload.sessionID ??
     unwrap(
@@ -950,6 +978,9 @@ ipcMain.handle("permission:reply", replyPermission);
 ipcMain.handle("secrets:get", getSecrets);
 ipcMain.handle("secrets:set", setSecrets);
 ipcMain.handle("chat:send", sendPrompt);
+ipcMain.handle("connections:run", (_event, action, payload) =>
+  connections.run(action, payload)
+);
 
 app.whenReady().then(() => {
   createWindow();
@@ -978,6 +1009,7 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", () => {
+  void connections.stop();
   stopEventSubscription();
   if (opencodeProcess && !opencodeProcess.killed) {
     opencodeProcess.kill("SIGTERM");

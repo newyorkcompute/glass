@@ -21,6 +21,13 @@ contextBridge.exposeInMainWorld("glass", {
   getSecrets: (payload) => ipcRenderer.invoke("secrets:get", payload),
   setSecrets: (payload) => ipcRenderer.invoke("secrets:set", payload),
   sendChatMessage: (payload) => ipcRenderer.invoke("chat:send", payload),
+  runConnectionAction: (action, payload) =>
+    ipcRenderer.invoke("connections:run", action, payload),
+  onConnectionsChanged: (callback) => {
+    const handler = (_event, connections) => callback(connections);
+    ipcRenderer.on("connections:changed", handler);
+    return () => ipcRenderer.removeListener("connections:changed", handler);
+  },
   onOpencodeLog: (callback) => {
     const handler = (_event, log) => callback(log);
     ipcRenderer.on("opencode:log", handler);
