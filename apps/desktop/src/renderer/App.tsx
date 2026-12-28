@@ -113,6 +113,7 @@ import {
   CommandList,
   CommandShortcut,
 } from "@/components/ui/command";
+import { AutomationsDialog } from "@/components/automations-dialog";
 import { RequestDialog } from "@/components/request-dialog";
 import { removeRequest, updateRequests, type AgentRequest } from "@/lib/agent-requests";
 import {
@@ -133,6 +134,7 @@ import { ipcErrorMessage } from "@/lib/ipc-error";
 import { cn } from "@/lib/utils";
 import { toast, Toaster } from "sonner";
 import type {
+  AutomationRunTarget,
   ChatAttachment,
   ChatSettings,
   ModelProvider,
@@ -554,6 +556,20 @@ export function App() {
       }
     },
     [openView, pushHistoryEntry]
+  );
+
+  const openAutomationRun = useCallback(
+    async (target: AutomationRunTarget) => {
+      setAutomationsOpen(false);
+      await openView(target);
+      pushHistoryEntry(target);
+    },
+    [openView, pushHistoryEntry]
+  );
+
+  useEffect(
+    () => window.glass.onAutomationOpen((target) => void openAutomationRun(target)),
+    [openAutomationRun]
   );
 
   const startNewChat = useCallback(
@@ -1847,6 +1863,13 @@ export function App() {
           </div>
         </DialogContent>
       </Dialog>
+      <AutomationsDialog
+        modelSettings={chatSettings}
+        onOpenChange={setAutomationsOpen}
+        onOpenRun={openAutomationRun}
+        open={automationsOpen}
+        workspaceContext={workspaceContext}
+      />
       <SkillsDialog
         chatDraft={chatDraft}
         hasWorkspace={workspaceContext.hasWorkspace}
@@ -1857,23 +1880,6 @@ export function App() {
         refresh={refreshSkills}
         skills={skills}
       />
-      <Dialog open={automationsOpen} onOpenChange={setAutomationsOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Automations</DialogTitle>
-            <DialogDescription>
-              Create automated workflows triggered by events or schedules.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-col items-center gap-3 py-8 text-center">
-            <Workflow className="size-10 text-zinc-300 dark:text-zinc-600" />
-            <p className="text-sm text-zinc-500 dark:text-zinc-400">
-              Automations are coming soon. You'll be able to create workflows
-              that run automatically.
-            </p>
-          </div>
-        </DialogContent>
-      </Dialog>
       <Toaster
         position="bottom-right"
         theme={theme}
