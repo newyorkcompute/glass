@@ -33,9 +33,12 @@ export type WorkspaceContext = {
   }>;
 };
 
+export type ModelProvider = "anthropic" | "openai" | "openrouter" | "custom";
+
+export type SavedKeys = Partial<Record<ModelProvider, boolean>>;
+
 export type ChatSettings = {
-  provider: "anthropic" | "openai" | "openrouter" | "custom";
-  apiKey: string;
+  provider: ModelProvider;
   model: string;
   baseUrl: string;
 };
@@ -191,8 +194,13 @@ export type GlassBridge = {
     reply: "once" | "always" | "reject";
     message?: string;
   }) => Promise<void>;
-  getSecrets: () => Promise<{ apiKey: string }>;
-  setSecrets: (payload: { apiKey: string }) => Promise<void>;
+  getSecrets: (payload: {
+    provider: ModelProvider;
+  }) => Promise<{ savedKeys: SavedKeys }>;
+  setSecrets: (payload: {
+    provider: ModelProvider;
+    apiKey: string;
+  }) => Promise<{ savedKeys: SavedKeys }>;
   sendChatMessage: (
     payload: SendChatMessagePayload
   ) => Promise<SendChatMessageResult>;

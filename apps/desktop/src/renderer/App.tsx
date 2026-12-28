@@ -125,15 +125,16 @@ import { toast, Toaster } from "sonner";
 import type {
   ChatAttachment,
   ChatSettings,
+  ModelProvider,
   OpencodeEvent,
   RuntimeLog,
   RuntimeStatus,
+  SavedKeys,
   SidebarSession,
   ToolCallSummary,
   WorkspaceContext,
 } from "@/types";
 
-type ModelProvider = "anthropic" | "openai" | "openrouter" | "custom";
 type ModelOption = {
   label: string;
   value: string;
@@ -169,14 +170,14 @@ const providerDefaults: Record<
   openrouter: {
     label: "OpenRouter",
     model: "anthropic/claude-sonnet-4.5",
-    baseUrl: "https://openrouter.ai/api/v1",
+    baseUrl: "",
     keyPlaceholder: "sk-or-...",
   },
   custom: {
     label: "Custom endpoint",
-    model: "provider/model-name",
-    baseUrl: "https://api.example.com/v1",
-    keyPlaceholder: "API key",
+    model: "",
+    baseUrl: "http://localhost:11434/v1",
+    keyPlaceholder: "Optional for local models",
   },
 };
 
@@ -371,7 +372,8 @@ export function App() {
     sessionID: string;
   } | null>(null);
   const [provider, setProvider] = useState<ModelProvider>("anthropic");
-  const [apiKey, setApiKey] = useState("");
+  const [apiKeyDraft, setApiKeyDraft] = useState("");
+  const [savedKeys, setSavedKeys] = useState<SavedKeys>({});
   const [model, setModel] = useState("anthropic/claude-sonnet-4-5");
   const [baseUrl, setBaseUrl] = useState("");
   const [permissionMode, setPermissionMode] =
@@ -779,19 +781,22 @@ export function App() {
 
     void (async () => {
       try {
-        const secrets = await window.glass.getSecrets();
-        let key = secrets.apiKey ?? "";
+        let secrets = await window.glass.getSecrets({ provider: nextProvider });
 
         const legacyKey = localStorage.getItem("glass.demoApiKey");
-        if (!key && legacyKey) {
-          key = legacyKey;
-          await window.glass.setSecrets({ apiKey: key });
+        if (legacyKey) {
+          if (!secrets.savedKeys[nextProvider]) {
+            secrets = await window.glass.setSecrets({
+              provider: nextProvider,
+              apiKey: legacyKey,
+            });
+          }
           localStorage.removeItem("glass.demoApiKey");
         }
 
-        setApiKey(key);
-      } catch {
-        setApiKey(localStorage.getItem("glass.demoApiKey") ?? "");
+        setSavedKeys(secrets.savedKeys);
+      } catch (error) {
+        toast.error(`Could not read your saved API keys: ${getErrorMessage(error)}`);
       }
     })();
   }, []);
@@ -813,11 +818,10 @@ export function App() {
   const chatSettings = useMemo<ChatSettings>(
     () => ({
       provider,
-      apiKey,
       model: effectiveModel,
       baseUrl,
     }),
-    [apiKey, baseUrl, effectiveModel, provider]
+    [baseUrl, effectiveModel, provider]
   );
 
   const modelOptions = useMemo(
@@ -1060,16 +1064,31 @@ export function App() {
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [abortSession, deleteSession, openView, startNewChat]);
 
-  const saveSettings = () => {
+  const saveApiKey = async (apiKey: string) => {
+    try {
+      const secrets = await window.glass.setSecrets({ provider, apiKey });
+      setSavedKeys(secrets.savedKeys);
+      setApiKeyDraft("");
+      return true;
+    } catch (error) {
+      toast.error(`Could not save your API key: ${getErrorMessage(error)}`);
+      return false;
+    }
+  };
+
+  const saveSettings = async () => {
     localStorage.setItem("glass.modelProvider", provider);
     localStorage.setItem("glass.demoModel", model);
     localStorage.setItem("glass.modelBaseUrl", baseUrl);
-    void window.glass.setSecrets({ apiKey });
-    setSettingsOpen(false);
+
+    if (!apiKeyDraft.trim() || (await saveApiKey(apiKeyDraft))) {
+      setSettingsOpen(false);
+    }
   };
 
   const changeProvider = (nextProvider: ModelProvider) => {
     setProvider(nextProvider);
+    setApiKeyDraft("");
     setModel(providerDefaults[nextProvider].model);
     setBaseUrl(providerDefaults[nextProvider].baseUrl);
   };
@@ -1415,11 +1434,24 @@ export function App() {
                         </Label>
                         <Input
                           id="api-key"
-                          onChange={(event) => setApiKey(event.target.value)}
-                          placeholder={providerDefaults[provider].keyPlaceholder}
+                          onChange={(event) => setApiKeyDraft(event.target.value)}
+                          placeholder={
+                            savedKeys[provider]
+                              ? "Saved. Type a new key to replace it."
+                              : providerDefaults[provider].keyPlaceholder
+                          }
                           type="password"
-                          value={apiKey}
+                          value={apiKeyDraft}
                         />
+                        {savedKeys[provider] && (
+                          <Button
+                            onClick={() => void saveApiKey("")}
+                            size="sm"
+                            variant="ghost"
+                          >
+                            Remove saved key
+                          </Button>
+                        )}
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor="model">Default model</Label>
@@ -1429,7 +1461,7 @@ export function App() {
                           value={model}
                         />
                       </div>
-                      {(provider === "openrouter" || provider === "custom") && (
+                      {provider === "custom" && (
                         <div className="space-y-2">
                           <Label htmlFor="base-url">Base URL</Label>
                           <Input
@@ -1508,7 +1540,7 @@ export function App() {
                     </section>
                   </div>
                   <DialogFooter className="mx-0 mb-0 rounded-none border-0 bg-transparent p-0 sm:justify-end">
-                    <Button onClick={saveSettings}>
+                    <Button onClick={() => void saveSettings()}>
                       <KeyRound className="size-4" />
                       Save settings
                     </Button>

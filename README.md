@@ -9,10 +9,10 @@ single desktop app.
 
 ## What it does today
 
-- **Multi-provider chat** — Bring your own API key for Anthropic, OpenAI,
-  OpenRouter, or any custom provider.
+- **Multi-provider chat** — Bring your own API key for Anthropic, OpenAI or
+  OpenRouter, or use any OpenAI-compatible endpoint, including local ones.
 - **Local agent runtime** — Ships an embedded
-  [opencode](https://github.com/nicholasgriffintn/opencode) process that runs
+  [opencode](https://opencode.ai) process that runs
   entirely on your machine.
 - **Workspace-aware** — Switch between project directories; sessions are grouped
   by workspace with git branch context.
@@ -22,8 +22,9 @@ single desktop app.
   command palette (Cmd+K).
 - **Keyboard-first** — Global shortcuts for new chat, focus prompt, stop
   generating, navigate history, settings, and more.
-- **Secure secrets** — API keys are encrypted at rest via the OS keychain
-  (macOS Keychain / Windows DPAPI / Linux libsecret).
+- **Secure secrets** — Each provider's API key is encrypted at rest via the OS
+  keychain (macOS Keychain / Windows DPAPI / Linux libsecret). The agent never
+  sees it: Glass adds the key to each request on its way to the provider.
 - **Plan mode** — Toggle between a build agent and a planning agent.
 - **Streaming UI** — Token-by-token rendering with markdown, reasoning blocks,
   tool call inspection, auto-scroll, and a stop button.

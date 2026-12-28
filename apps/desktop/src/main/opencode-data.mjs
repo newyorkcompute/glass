@@ -161,15 +161,6 @@ export function splitModelSelection(settings = {}) {
     throw new Error("Choose a model in Settings before sending a prompt.");
   }
 
-  if (provider === "custom") {
-    const [maybeProvider, ...modelParts] = rawModel.split("/");
-
-    return {
-      providerID: modelParts.length > 0 ? maybeProvider : "custom",
-      modelID: modelParts.length > 0 ? modelParts.join("/") : rawModel,
-    };
-  }
-
   if (provider === "openrouter") {
     return {
       providerID: "openrouter",
