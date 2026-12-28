@@ -27,6 +27,7 @@ describe("buildRuntimeConfig", () => {
           },
         },
       },
+      permission: { "glass-memory_*": "ask" },
     });
   });
 
@@ -37,11 +38,14 @@ describe("buildRuntimeConfig", () => {
   it("makes connected tools ask in every agent", () => {
     const mcp = { glass: { type: "remote" } };
     const config = buildRuntimeConfig({ secrets: {}, custom: null, ...gateway, mcp });
-    expect(config).toEqual({ provider: {}, mcp, permission: { "glass_*": "ask" } });
+    expect(config).toEqual({ provider: {}, mcp, permission: { "glass-memory_*": "ask", "glass_*": "ask" } });
   });
 
-  it("is empty before anything is set up", () => {
-    expect(buildRuntimeConfig({ secrets: {}, custom: null, ...gateway })).toEqual({ provider: {} });
+  it("only makes subagents ask about memory before anything is set up", () => {
+    expect(buildRuntimeConfig({ secrets: {}, custom: null, ...gateway })).toEqual({
+      provider: {},
+      permission: { "glass-memory_*": "ask" },
+    });
   });
 });
 
