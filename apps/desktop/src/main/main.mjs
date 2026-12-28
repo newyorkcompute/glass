@@ -42,6 +42,7 @@ import {
   permissionReplyForMode,
   permissionRulesForMode,
 } from "./permissions.mjs";
+import { createPluginPackages } from "./plugin-packages.mjs";
 import { createProviderGateway } from "./provider-gateway.mjs";
 import {
   apiKeyName,
@@ -79,6 +80,10 @@ let opencodeStarting;
 let opencodeConfig;
 let customProvider;
 let gatewayUrl;
+const pluginPackages = createPluginPackages({
+  source: path.join(__dirname, "../../dist/opencode-plugin"),
+  log: (message) => appendLog("glass", message),
+});
 // What each custom endpoint last said it can run.
 const endpointModels = new Map();
 let opencodeLogs = [];
@@ -649,6 +654,7 @@ async function launchOpencode() {
   }
 
   const config = await readRuntimeConfig();
+  await prepareFolders();
   opencodePort = await getFreePort();
   opencodeLogs = [];
   appendLog("glass", `Starting opencode ${check.version} on 127.0.0.1:${opencodePort}`);
@@ -708,6 +714,23 @@ async function launchOpencode() {
   });
 }
 
+/** Asks opencode to stop, and makes it stop when it is too stuck to listen. */
+function endProcess(child) {
+  return new Promise((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      resolve();
+      return;
+    }
+
+    const timer = setTimeout(() => child.kill("SIGKILL"), 2000);
+    child.once("exit", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    child.kill("SIGTERM");
+  });
+}
+
 function stopOpencode() {
   if (!opencodeProcess || opencodeProcess.killed) {
     opencodeProcess = undefined;
@@ -717,7 +740,7 @@ function stopOpencode() {
 
   appendLog("glass", "Stopping opencode.");
   eventSubscription.stop();
-  opencodeProcess.kill("SIGTERM");
+  void endProcess(opencodeProcess);
   opencodeProcess = undefined;
   opencodePort = undefined;
 
@@ -839,7 +862,17 @@ function sessionSummary(session, workspacePath = activeWorkspacePath) {
   };
 }
 
+function prepareFolders() {
+  return pluginPackages.prepare([
+    getWorkspaceDirectory(),
+    getLocalDirectory(),
+    ...recentWorkspacePaths,
+  ]);
+}
+
 async function getReadyClient() {
+  await prepareFolders();
+
   if (!opencodeProcess || opencodeProcess.killed) {
     const status = await startOpencode();
 
@@ -1384,13 +1417,24 @@ app.on("window-all-closed", () => {
   }
 });
 
-app.on("before-quit", () => {
+let readyToQuit = false;
+
+app.on("before-quit", (event) => {
+  if (readyToQuit) {
+    return;
+  }
+
   void connections.stop();
   browser.close();
   automations.stop();
   eventSubscription.stop();
   void memory.close();
-  if (opencodeProcess && !opencodeProcess.killed) {
-    opencodeProcess.kill("SIGTERM");
+
+  if (opencodeProcess) {
+    event.preventDefault();
+    void endProcess(opencodeProcess).then(() => {
+      readyToQuit = true;
+      app.quit();
+    });
   }
 });
