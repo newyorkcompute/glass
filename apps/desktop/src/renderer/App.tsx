@@ -36,7 +36,7 @@ import {
   FolderOpen,
   Zap,
 } from "lucide-react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -117,6 +117,8 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import { AutomationsDialog } from "@/components/automations-dialog";
+import { ModelMenu } from "@/components/model-menu";
+import { useModels } from "@/lib/use-models";
 import { RequestDialog } from "@/components/request-dialog";
 import { removeRequest, updateRequests, type AgentRequest } from "@/lib/agent-requests";
 import {
@@ -161,10 +163,6 @@ import type {
   WorkspaceContext,
 } from "@/types";
 
-type ModelOption = {
-  label: string;
-  value: string;
-};
 type PermissionMode = "default" | "auto-review" | "full-access";
 
 const windowDragStyle = { WebkitAppRegion: "drag" } as CSSProperties;
@@ -181,51 +179,34 @@ const primaryNavItems = [
 
 const providerDefaults: Record<
   ModelProvider,
-  { label: string; model: string; baseUrl: string; keyPlaceholder: string }
+  { label: string; baseUrl: string; keyPlaceholder: string }
 > = {
   anthropic: {
     label: "Anthropic",
-    model: "anthropic/claude-sonnet-4-5",
     baseUrl: "",
     keyPlaceholder: "sk-ant-...",
   },
   openai: {
     label: "OpenAI",
-    model: "openai/gpt-5.4",
     baseUrl: "",
     keyPlaceholder: "sk-...",
   },
   openrouter: {
     label: "OpenRouter",
-    model: "anthropic/claude-sonnet-4.5",
     baseUrl: "",
     keyPlaceholder: "sk-or-...",
   },
   custom: {
     label: "Custom endpoint",
-    model: "",
     baseUrl: "http://localhost:11434/v1",
     keyPlaceholder: "Optional for local models",
   },
 };
 
-const providerModelOptions: Record<ModelProvider, ModelOption[]> = {
-  anthropic: [
-    { label: "Claude Sonnet 4.5", value: "anthropic/claude-sonnet-4-5" },
-    { label: "Claude Opus 4.1", value: "anthropic/claude-opus-4-1" },
-  ],
-  openai: [
-    { label: "GPT-5.4", value: "openai/gpt-5.4" },
-    { label: "GPT-5.4 Mini", value: "openai/gpt-5.4-mini" },
-    { label: "GPT-4.1", value: "openai/gpt-4.1" },
-  ],
-  openrouter: [
-    { label: "Claude Sonnet 4.5", value: "anthropic/claude-sonnet-4.5" },
-    { label: "GPT-5.4", value: "openai/gpt-5.4" },
-    { label: "Gemini 2.5 Pro", value: "google/gemini-2.5-pro" },
-  ],
-  custom: [],
-};
+const localServers = [
+  { label: "Ollama", baseUrl: "http://localhost:11434/v1" },
+  { label: "LM Studio", baseUrl: "http://localhost:1234/v1" },
+];
 
 const permissionOptions: Record<
   PermissionMode,
@@ -301,22 +282,6 @@ function stringifyForDisplay(value: unknown) {
   } catch {
     return String(value);
   }
-}
-
-function getModelOptions(provider: ModelProvider, currentModel: string): ModelOption[] {
-  const options = providerModelOptions[provider];
-
-  if (provider === "custom") {
-    return currentModel
-      ? [{ label: currentModel, value: currentModel }]
-      : [{ label: "Custom model", value: "provider/model-name" }];
-  }
-
-  if (!currentModel || options.some((option) => option.value === currentModel)) {
-    return options;
-  }
-
-  return [{ label: currentModel, value: currentModel }, ...options];
 }
 
 function getStoredPermissionMode(): PermissionMode {
@@ -406,7 +371,7 @@ export function App() {
   const [provider, setProvider] = useState<ModelProvider>("anthropic");
   const [apiKeyDraft, setApiKeyDraft] = useState("");
   const [savedKeys, setSavedKeys] = useState<SavedKeys>({});
-  const [model, setModel] = useState("anthropic/claude-sonnet-4-5");
+  const [model, setModel] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [permissionMode, setPermissionMode] =
     useState<PermissionMode>("default");
@@ -821,8 +786,7 @@ export function App() {
 
     setProvider(nextProvider);
     setModel(
-      localStorage.getItem("glass.demoModel")?.trim() ||
-        providerDefaults[nextProvider].model
+      localStorage.getItem("glass.demoModel")?.trim() ?? ""
     );
     setBaseUrl(
       localStorage.getItem("glass.modelBaseUrl") ??
@@ -868,10 +832,8 @@ export function App() {
     setRuntimeStatus(await window.glass.startOpencode());
   };
 
-  const effectiveModel = useMemo(
-    () => model.trim() || providerDefaults[provider].model,
-    [model, provider]
-  );
+  const models = useModels(provider, baseUrl, savedKeys);
+  const effectiveModel = model.trim() || (models.defaultModel ?? "");
 
   const chatSettings = useMemo<ChatSettings>(
     () => ({
@@ -882,24 +844,9 @@ export function App() {
     [baseUrl, effectiveModel, provider]
   );
 
-  const modelOptions = useMemo(
-    () => getModelOptions(provider, effectiveModel),
-    [effectiveModel, provider]
-  );
-
-  const selectedModelLabel = useMemo(
-    () => {
-      const fallbackLabel =
-        effectiveModel.split("/").at(-1) || providerDefaults[provider].model;
-
-      return (
-        modelOptions.find((option) => option.value === model)?.label ??
-        modelOptions.find((option) => option.value === effectiveModel)?.label ??
-        fallbackLabel
-      );
-    },
-    [effectiveModel, model, modelOptions, provider]
-  );
+  const selectedModelLabel =
+    models.options.find((option) => option.value === effectiveModel)?.label ??
+    (effectiveModel.split("/").at(-1) || (models.loading ? "Loading models…" : "Choose a model"));
 
   const sidebarSessionGroups = useMemo(
     () => groupSessionsByWorkspace(sessions, workspaceContext),
@@ -1198,7 +1145,7 @@ export function App() {
   const changeProvider = (nextProvider: ModelProvider) => {
     setProvider(nextProvider);
     setApiKeyDraft("");
-    setModel(providerDefaults[nextProvider].model);
+    setModel("");
     setBaseUrl(providerDefaults[nextProvider].baseUrl);
   };
 
@@ -1206,6 +1153,17 @@ export function App() {
     setModel(nextModel);
     localStorage.setItem("glass.demoModel", nextModel);
   };
+
+  const modelMenu = (
+    <ModelMenu
+      error={models.error}
+      label={selectedModelLabel}
+      loading={models.loading}
+      onChange={changeModel}
+      options={models.options}
+      value={effectiveModel}
+    />
+  );
 
   const changePermissionMode = (nextPermissionMode: PermissionMode) => {
     setPermissionMode(nextPermissionMode);
@@ -1632,9 +1590,21 @@ export function App() {
                         <Label htmlFor="model">Default model</Label>
                         <Input
                           id="model"
+                          list="model-options"
                           onChange={(event) => setModel(event.target.value)}
+                          placeholder={models.defaultModel ?? "Model name"}
                           value={model}
                         />
+                        <datalist id="model-options">
+                          {models.options.map((option) => (
+                            <option key={option.value} label={option.label} value={option.value} />
+                          ))}
+                        </datalist>
+                        <p className="text-xs text-muted-foreground" role="status">
+                          {models.loading
+                            ? "Loading models…"
+                            : (models.error ?? `${models.options.length} models available.`)}
+                        </p>
                       </div>
                       {provider === "custom" && (
                         <div className="space-y-2">
@@ -1645,6 +1615,21 @@ export function App() {
                             placeholder="https://api.example.com/v1"
                             value={baseUrl}
                           />
+                          <div className="flex gap-2">
+                            {localServers.map((server) => (
+                              <Button
+                                key={server.baseUrl}
+                                onClick={() => {
+                                  setBaseUrl(server.baseUrl);
+                                  setModel("");
+                                }}
+                                size="sm"
+                                variant="outline"
+                              >
+                                Use {server.label}
+                              </Button>
+                            ))}
+                          </div>
                         </div>
                       )}
                     </section>
@@ -1874,8 +1859,7 @@ export function App() {
                     clearWorkspace={clearWorkspace}
                     input={input}
                     isStreaming={isStreaming}
-                    modelLabel={selectedModelLabel}
-                    modelOptions={modelOptions}
+                    modelMenu={modelMenu}
                     onStop={abortSession}
                     openPlugins={() => setConnectionsView("list")}
                     permissionMode={permissionMode}
@@ -1883,13 +1867,11 @@ export function App() {
                     runtimeCopy={runtimeCopy}
                     setPermissionMode={changePermissionMode}
                     setPlanMode={changePlanMode}
-                    setModel={changeModel}
                     setInput={setInput}
                     selectWorkspace={selectWorkspace}
                     skills={skills}
                     submitPrompt={submitPrompt}
                     switchWorkspaceBranch={switchWorkspaceBranch}
-                    value={effectiveModel}
                     workspaceContext={workspaceContext}
                   />
                   <IntegrationCards connections={connections} onOpen={setConnectionsView} />
@@ -1906,8 +1888,7 @@ export function App() {
                   clearWorkspace={clearWorkspace}
                   input={input}
                   isStreaming={isStreaming}
-                  modelLabel={selectedModelLabel}
-                  modelOptions={modelOptions}
+                  modelMenu={modelMenu}
                   onStop={abortSession}
                   openPlugins={() => setConnectionsView("list")}
                   permissionMode={permissionMode}
@@ -1915,13 +1896,11 @@ export function App() {
                   runtimeCopy={runtimeCopy}
                   setPermissionMode={changePermissionMode}
                   setPlanMode={changePlanMode}
-                  setModel={changeModel}
                   setInput={setInput}
                   selectWorkspace={selectWorkspace}
                   skills={skills}
                   submitPrompt={submitPrompt}
                   switchWorkspaceBranch={switchWorkspaceBranch}
-                  value={effectiveModel}
                   workspaceContext={workspaceContext}
                 />
               </div>
@@ -2484,21 +2463,18 @@ function PromptBox({
   clearWorkspace,
   input,
   isStreaming,
-  modelLabel,
-  modelOptions,
+  modelMenu,
   onStop,
   permissionMode,
   planMode,
   runtimeCopy,
   setPermissionMode,
   setPlanMode,
-  setModel,
   setInput,
   selectWorkspace,
   skills,
   submitPrompt,
   switchWorkspaceBranch,
-  value,
   workspaceContext,
 }: {
   openPlugins: () => void;
@@ -2507,21 +2483,18 @@ function PromptBox({
   clearWorkspace: () => Promise<void>;
   input: string;
   isStreaming: boolean;
-  modelLabel: string;
-  modelOptions: ModelOption[];
+  modelMenu: ReactNode;
   onStop: () => void;
   permissionMode: PermissionMode;
   planMode: boolean;
   runtimeCopy: string;
   setPermissionMode: (value: PermissionMode) => void;
   setPlanMode: (value: boolean) => void;
-  setModel: (value: string) => void;
   setInput: (value: string) => void;
   selectWorkspace: (workspacePath: string) => Promise<void>;
   skills: Skill[];
   submitPrompt: (message: PromptInputMessage) => Promise<void>;
   switchWorkspaceBranch: (branch: string) => Promise<void>;
-  value: string;
   workspaceContext: WorkspaceContext;
 }) {
   const permissionLabel = permissionOptions[permissionMode].label;
@@ -2648,28 +2621,7 @@ function PromptBox({
             </PromptInputActionMenu>
           </PromptInputTools>
           <div className="flex items-center gap-2">
-            <PromptInputActionMenu>
-              <PromptInputActionMenuTrigger
-                className="h-9 w-auto max-w-48 rounded-xl bg-[#f7f2e8] px-3 text-zinc-700 shadow-none hover:bg-[#efe7da] dark:bg-transparent dark:text-zinc-300 dark:hover:bg-white/6"
-                type="button"
-                variant="ghost"
-              >
-                <span className="truncate text-left">{modelLabel}</span>
-                <ChevronDown className="size-3" />
-              </PromptInputActionMenuTrigger>
-              <PromptInputActionMenuContent className="w-56 rounded-2xl border-black/8 bg-[#fffdf9] p-2 shadow-xl dark:border-white/8 dark:bg-[#2a2b2f]">
-                {modelOptions.map((option) => (
-                  <PromptInputActionMenuItem
-                    className="gap-2 rounded-xl px-3 py-2 text-sm"
-                    key={option.value}
-                    onSelect={() => setModel(option.value)}
-                  >
-                    <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                    {value === option.value && <Check className="size-4" />}
-                  </PromptInputActionMenuItem>
-                ))}
-              </PromptInputActionMenuContent>
-            </PromptInputActionMenu>
+            {modelMenu}
             <PromptSubmitButton chatStatus={chatStatus} input={input} isStreaming={isStreaming} onStop={onStop} />
           </div>
         </PromptInputFooter>

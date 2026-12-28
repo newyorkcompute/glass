@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld("glass", {
   renameSession: (payload) => ipcRenderer.invoke("session:rename", payload),
   replyPermission: (payload) => ipcRenderer.invoke("permission:reply", payload),
   replyQuestion: (payload) => ipcRenderer.invoke("question:reply", payload),
+  listModels: (payload) => ipcRenderer.invoke("models:list", payload),
   getSecrets: (payload) => ipcRenderer.invoke("secrets:get", payload),
   setSecrets: (payload) => ipcRenderer.invoke("secrets:set", payload),
   sendChatMessage: (payload) => ipcRenderer.invoke("chat:send", payload),

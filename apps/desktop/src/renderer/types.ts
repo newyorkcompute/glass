@@ -35,6 +35,10 @@ export type WorkspaceContext = {
 
 export type ModelProvider = "anthropic" | "openai" | "openrouter" | "custom";
 
+export type ModelOption = { label: string; value: string };
+
+export type ModelList = { options: ModelOption[]; defaultModel: string | null };
+
 export type SavedKeys = Partial<Record<ModelProvider, boolean>>;
 
 export type ChatSettings = {
@@ -444,6 +448,10 @@ export type GlassBridge = {
     requestID: string;
     answers: string[][] | null;
   }) => Promise<void>;
+  listModels: (payload: {
+    provider: ModelProvider;
+    baseUrl: string;
+  }) => Promise<ModelList>;
   getSecrets: (payload: {
     provider: ModelProvider;
   }) => Promise<{ savedKeys: SavedKeys }>;
