@@ -19,12 +19,14 @@
     "typecheck": "nx run desktop:typecheck",
     "typecheck:desktop": "nx run desktop:typecheck",
     "check:desktop": "nx run desktop:check",
-    "graph": "nx graph"
+    "graph": "nx graph",
+    "package": "npm run package --workspace=desktop"
   },
   "devDependencies": {
     "@nx/js": "latest",
     "electron": "^41.5.0",
     "nx": "latest",
     "typescript": "latest"
-  }
+  },
+  "license": "MIT"
 }

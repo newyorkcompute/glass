@@ -9,8 +9,10 @@ const platforms = { darwin: "darwin", linux: "linux", win32: "windows" };
  * Lists the opencode programs to try, best first. The npm `opencode` command is
  * only a script that starts the real program and does not pass on a stop signal,
  * so running it would leave the agent running after Glass quits.
+ * The installed app brings its own copy in `bundledDir`.
  */
 export function opencodeCandidates({
+  bundledDir,
   modulesDir,
   platform = process.platform,
   arch = process.arch,
@@ -18,9 +20,11 @@ export function opencodeCandidates({
 }) {
   const name = `opencode-${platforms[platform] ?? platform}-${arch}`;
   const file = platform === "win32" ? "opencode.exe" : "opencode";
-  const bundled = [name, `${name}-baseline`, `${name}-musl`, `${name}-baseline-musl`].map(
-    (packageName) => path.join(modulesDir, packageName, "bin", file)
-  );
+  const bundled = bundledDir
+    ? [path.join(bundledDir, file)]
+    : [name, `${name}-baseline`, `${name}-musl`, `${name}-baseline-musl`].map((packageName) =>
+        path.join(modulesDir, packageName, "bin", file)
+      );
 
   return [override, ...bundled, "opencode"].filter(Boolean);
 }
@@ -28,10 +32,7 @@ export function opencodeCandidates({
 export function findModulesDir(from = import.meta.url) {
   const manifest = createRequire(from).resolve("opencode-ai/package.json");
 
-  return path
-    .resolve(path.dirname(manifest), "..")
-    // Programs can't run from inside a packaged app's archive.
-    .replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
+  return path.resolve(path.dirname(manifest), "..");
 }
 
 function readVersion(binary) {
