@@ -1,11 +1,12 @@
 # Third-party notices
 
-Glass includes work adapted from the projects below.
+Glass includes code adapted from the projects below.
 
 ## OpenWork
 
-- Source: https://github.com/different-ai/openwork (nothing from its `ee/` folder)
-- Used in: `apps/desktop/src/main/connections/catalog.mjs`
+<https://github.com/different-ai/openwork>. Only code outside its `ee/` folder
+is used. Used in `apps/desktop/src/main/skills.mjs` and
+`apps/desktop/src/main/connections/catalog.mjs`.
 
 MIT License
 

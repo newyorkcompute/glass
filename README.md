@@ -29,6 +29,9 @@ single desktop app.
 - **Secure secrets** — Each provider's API key is encrypted at rest via the OS
   keychain (macOS Keychain / Windows DPAPI / Linux libsecret). The agent never
   sees it: Glass adds the key to each request on its way to the provider.
+- **Skills** — Save ways of doing a task and reuse them by typing `/`. Create,
+  edit and import skills, or start from the five that come with Glass. They are
+  plain `SKILL.md` files, shared with opencode and compatible tools.
 - **Plan mode** — Toggle between a build agent and a planning agent.
 - **Streaming UI** — Token-by-token rendering with markdown, reasoning blocks,
   tool call inspection, auto-scroll, and a stop button.

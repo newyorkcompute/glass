@@ -97,9 +97,29 @@ export type LoadedSession = {
   workspaceContext?: WorkspaceContext;
 };
 
+export type SkillScope = "personal" | "workspace" | "builtin";
+
+export type Skill = {
+  path: string;
+  name: string;
+  description: string;
+  instructions: string;
+  scope: SkillScope;
+  editable: boolean;
+  error?: string;
+};
+
+export type NewSkill = {
+  name: string;
+  description: string;
+  instructions: string;
+  scope: "personal" | "workspace";
+};
+
 export type SendChatMessagePayload = {
   clientRequestID: string;
   text: string;
+  skillPath?: string;
   attachments?: ChatAttachment[];
   permissionMode?: "default" | "auto-review" | "full-access";
   planMode?: boolean;
@@ -294,6 +314,16 @@ export type GlassBridge = {
   sendChatMessage: (
     payload: SendChatMessagePayload
   ) => Promise<SendChatMessageResult>;
+  listSkills: () => Promise<Skill[]>;
+  createSkill: (payload: NewSkill) => Promise<Skill>;
+  updateSkill: (payload: {
+    path: string;
+    description: string;
+    instructions: string;
+  }) => Promise<Skill>;
+  deleteSkill: (skillPath: string) => Promise<void>;
+  importSkill: (kind: "folder" | "file") => Promise<Skill | null>;
+  showSkill: (skillPath: string) => Promise<void>;
   onOpencodeLog: (callback: (log: RuntimeLog) => void) => () => void;
   onOpencodeStatus: (callback: (status: RuntimeStatus) => void) => () => void;
   onOpencodeEvent: (callback: (event: OpencodeEvent) => void) => () => void;

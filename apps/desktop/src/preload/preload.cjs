@@ -29,6 +29,12 @@ contextBridge.exposeInMainWorld("glass", {
     ipcRenderer.on("connections:changed", handler);
     return () => ipcRenderer.removeListener("connections:changed", handler);
   },
+  listSkills: () => ipcRenderer.invoke("skills:list"),
+  createSkill: (payload) => ipcRenderer.invoke("skills:create", payload),
+  updateSkill: (payload) => ipcRenderer.invoke("skills:update", payload),
+  deleteSkill: (skillPath) => ipcRenderer.invoke("skills:delete", skillPath),
+  importSkill: (kind) => ipcRenderer.invoke("skills:import", kind),
+  showSkill: (skillPath) => ipcRenderer.invoke("skills:show", skillPath),
   onOpencodeLog: (callback) => {
     const handler = (_event, log) => callback(log);
     ipcRenderer.on("opencode:log", handler);
