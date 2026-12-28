@@ -214,7 +214,8 @@ function assistantTextFromParts(parts = []) {
       (part) =>
         part.type === "text" &&
         typeof part.text === "string" &&
-        !part.ignored
+        !part.ignored &&
+        !part.synthetic
     )
     .map((part) => part.text)
     .join("\n")
