@@ -16,7 +16,7 @@ export const knownPermissions = [
   "skill",
 ];
 
-export const readOnlyPermissions = ["read", "list", "glob", "grep", "lsp"];
+export const readOnlyPermissions = ["read", "list", "glob", "grep", "lsp", "skill"];
 
 // The agent asking a question is itself the request for the person's input.
 const defaultAllowedPermissions = [...readOnlyPermissions, "question"];

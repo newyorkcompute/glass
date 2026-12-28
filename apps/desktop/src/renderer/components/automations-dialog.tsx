@@ -41,6 +41,7 @@ import {
   isRunActive,
   runStatusLabels,
 } from "@/lib/automations";
+import { ipcErrorMessage } from "@/lib/ipc-error";
 import { cn } from "@/lib/utils";
 import type {
   Automation,
@@ -56,8 +57,7 @@ import type {
 const LOCAL_FOLDER = "local";
 
 function reportError(error: unknown) {
-  const message = error instanceof Error ? error.message : String(error);
-  toast.error(message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+  toast.error(ipcErrorMessage(error));
 }
 
 export function AutomationsDialog({
