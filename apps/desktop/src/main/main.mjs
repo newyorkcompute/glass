@@ -1,6 +1,7 @@
 import { execFile, spawn } from "node:child_process";
-import { access, readFile, writeFile, mkdir } from "node:fs/promises";
-import { app, BrowserWindow, dialog, ipcMain, safeStorage } from "electron";
+import { randomBytes } from "node:crypto";
+import { access, readFile, writeFile } from "node:fs/promises";
+import { app, BrowserWindow, dialog, ipcMain, net as electronNet, safeStorage } from "electron";
 import { createOpencodeClient } from "@opencode-ai/sdk/v2/client";
 import { fileURLToPath } from "node:url";
 import net from "node:net";
@@ -16,12 +17,22 @@ import {
   titleFromPrompt,
   unwrap,
 } from "./opencode-data.mjs";
+import { findModulesDir, findOpencode, opencodeCandidates } from "./opencode-binary.mjs";
 import {
   normalizePermissionMode,
   permissionReplyForMode,
   permissionRulesForMode,
   readOnlyPermissions,
 } from "./permissions.mjs";
+import { createProviderGateway } from "./provider-gateway.mjs";
+import {
+  apiKeyName,
+  buildRuntimeConfig,
+  normalizeBaseUrl,
+  resolveUpstream,
+  savedKeys,
+} from "./runtime-config.mjs";
+import { createSecretStore } from "./secrets.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const workspaceRoot = path.resolve(__dirname, "../../../..");
@@ -29,86 +40,95 @@ const workspaceRoot = path.resolve(__dirname, "../../../..");
 let mainWindow;
 let opencodeProcess;
 let opencodePort;
+let opencodeCheck;
+let opencodeStarting;
+let opencodeConfig;
+let customProvider;
+let gatewayUrl;
 let opencodeLogs = [];
 let opencodeEventAbortController;
 let opencodeEventLoop;
 let activeWorkspacePath = workspaceRoot;
 let recentWorkspacePaths = [workspaceRoot];
 const sessionPermissionModes = new Map();
+// Keeps other programs and web pages on this computer from controlling the agent.
+const opencodePassword = randomBytes(32).toString("hex");
+const gateway = createProviderGateway({
+  // Electron's fetch uses the system proxy settings.
+  fetch: (url, options) => electronNet.fetch(url, options),
+  getUpstream: async (providerID) =>
+    resolveUpstream(providerID, {
+      secrets: await readSecrets(),
+      custom: await readCustomProvider(),
+    }),
+});
 
-// ---------------------------------------------------------------------------
-// Secrets store — encrypts values via OS keychain (safeStorage)
-// ---------------------------------------------------------------------------
+const secretStore = createSecretStore({
+  getPath: () => path.join(app.getPath("userData"), "secrets.json"),
+  safeStorage,
+  warn: (message) => appendLog("glass", message),
+});
+const readSecrets = secretStore.read;
+const writeSecrets = secretStore.write;
 
-function getSecretsPath() {
-  return path.join(app.getPath("userData"), "secrets.json");
-}
+/** Tells the renderer which providers have a key. The keys themselves stay here. */
+async function getSecrets(_event, payload = {}) {
+  let secrets = await readSecrets();
 
-async function readSecrets() {
-  try {
-    const raw = await readFile(getSecretsPath(), "utf-8");
-    const stored = JSON.parse(raw);
-    const secrets = {};
-
-    for (const [key, value] of Object.entries(stored)) {
-      if (typeof value !== "string") continue;
-      try {
-        if (safeStorage.isEncryptionAvailable()) {
-          secrets[key] = safeStorage.decryptString(Buffer.from(value, "base64"));
-        } else {
-          secrets[key] = value;
-        }
-      } catch {
-        secrets[key] = value;
-      }
-    }
-
-    return secrets;
-  } catch {
-    return {};
-  }
-}
-
-async function writeSecrets(secrets) {
-  const stored = {};
-
-  for (const [key, value] of Object.entries(secrets)) {
-    if (typeof value !== "string" || !value) continue;
-    if (safeStorage.isEncryptionAvailable()) {
-      stored[key] = safeStorage.encryptString(value).toString("base64");
-    } else {
-      appendLog("glass", "WARNING: safeStorage unavailable — storing secret in plaintext.");
-      stored[key] = value;
-    }
+  // Glass used to keep one key for every provider. It belongs to the one in use.
+  if (secrets.apiKey) {
+    const name = apiKeyName(payload.provider);
+    await writeSecrets({ [name]: secrets[name] || secrets.apiKey, apiKey: "" });
+    secrets = await readSecrets();
   }
 
-  const dir = path.dirname(getSecretsPath());
-  await mkdir(dir, { recursive: true });
-
-  const existing = await readSecretsRaw();
-  const merged = { ...existing, ...stored };
-  await writeFile(getSecretsPath(), JSON.stringify(merged, null, 2), "utf-8");
-}
-
-async function readSecretsRaw() {
-  try {
-    return JSON.parse(await readFile(getSecretsPath(), "utf-8"));
-  } catch {
-    return {};
-  }
-}
-
-async function getSecrets() {
-  const secrets = await readSecrets();
-  return { apiKey: secrets.apiKey ?? "" };
+  return { savedKeys: savedKeys(secrets) };
 }
 
 async function setSecrets(_event, payload = {}) {
-  const toStore = {};
-  if (typeof payload.apiKey === "string") {
-    toStore.apiKey = payload.apiKey;
+  await writeSecrets({ [apiKeyName(payload.provider)]: String(payload.apiKey ?? "").trim() });
+  return { savedKeys: savedKeys(await readSecrets()) };
+}
+
+// ---------------------------------------------------------------------------
+// Model providers
+// ---------------------------------------------------------------------------
+
+function getProvidersPath() {
+  return path.join(app.getPath("userData"), "providers.json");
+}
+
+async function readCustomProvider() {
+  if (customProvider === undefined) {
+    try {
+      customProvider = JSON.parse(await readFile(getProvidersPath(), "utf-8")).custom ?? null;
+    } catch {
+      customProvider = null;
+    }
   }
-  await writeSecrets(toStore);
+
+  return customProvider;
+}
+
+async function saveCustomProvider(next) {
+  customProvider = next;
+  await writeFile(getProvidersPath(), JSON.stringify({ custom: next }, null, 2), "utf-8");
+}
+
+function startGateway() {
+  gatewayUrl ??= gateway.listen();
+  return gatewayUrl;
+}
+
+async function readRuntimeConfig() {
+  return JSON.stringify(
+    buildRuntimeConfig({
+      secrets: await readSecrets(),
+      custom: await readCustomProvider(),
+      gatewayUrl: await startGateway(),
+      gatewayToken: gateway.token,
+    })
+  );
 }
 
 function getOpencodeUrl() {
@@ -168,46 +188,12 @@ async function pathExists(filePath) {
   }
 }
 
-async function resolveOpencodeBinary() {
-  const binaryName = process.platform === "win32" ? "opencode.cmd" : "opencode";
-  const candidates = [
-    process.env.GLASS_OPENCODE_BIN,
-    path.join(workspaceRoot, "node_modules", ".bin", binaryName),
-    "opencode",
-  ].filter(Boolean);
-
-  for (const candidate of candidates) {
-    if (candidate === "opencode" || (await pathExists(candidate))) {
-      return candidate;
-    }
+async function checkOpencodeInstalled() {
+  if (!opencodeCheck?.installed) {
+    opencodeCheck = await findOpencode(opencodeCandidates({ modulesDir: findModulesDir() }));
   }
 
-  return "opencode";
-}
-
-async function checkOpencodeInstalled() {
-  const opencodeBin = await resolveOpencodeBinary();
-
-  return new Promise((resolve) => {
-    execFile(opencodeBin, ["--version"], { timeout: 3000 }, (error, stdout, stderr) => {
-      if (error) {
-        resolve({
-          installed: false,
-          path: opencodeBin,
-          version: null,
-          error: stderr || error.message,
-        });
-        return;
-      }
-
-      resolve({
-        installed: true,
-        path: opencodeBin,
-        version: stdout.trim() || "installed",
-        error: null,
-      });
-    });
-  });
+  return opencodeCheck;
 }
 
 function getWorkspaceDirectory() {
@@ -412,7 +398,11 @@ function createClient() {
     throw new Error("The local opencode server has not started yet.");
   }
 
-  return createOpencodeClient({ baseUrl });
+  const credentials = Buffer.from(`opencode:${opencodePassword}`).toString("base64");
+  return createOpencodeClient({
+    baseUrl,
+    headers: { Authorization: `Basic ${credentials}` },
+  });
 }
 
 function sendOpencodeEvent(event) {
@@ -509,7 +499,14 @@ async function ensureEventSubscription() {
   return opencodeEventLoop;
 }
 
-async function startOpencode() {
+function startOpencode() {
+  opencodeStarting ??= launchOpencode().finally(() => {
+    opencodeStarting = undefined;
+  });
+  return opencodeStarting;
+}
+
+async function launchOpencode() {
   if (opencodeProcess && !opencodeProcess.killed) {
     return getRuntimeStatus({ message: "opencode is already running." });
   }
@@ -524,11 +521,13 @@ async function startOpencode() {
     });
   }
 
+  const config = await readRuntimeConfig();
   opencodePort = await getFreePort();
   opencodeLogs = [];
   appendLog("glass", `Starting opencode ${check.version} on 127.0.0.1:${opencodePort}`);
 
-  opencodeProcess = spawn(
+  opencodeConfig = config;
+  const child = spawn(
     check.path,
     [
       "serve",
@@ -537,18 +536,33 @@ async function startOpencode() {
       "--port",
       String(opencodePort),
     ],
-    { cwd: workspaceRoot }
+    {
+      cwd: workspaceRoot,
+      env: {
+        ...process.env,
+        OPENCODE_CONFIG_CONTENT: config,
+        OPENCODE_SERVER_USERNAME: "opencode",
+        OPENCODE_SERVER_PASSWORD: opencodePassword,
+      },
+    }
   );
+  opencodeProcess = child;
 
-  opencodeProcess.stdout?.on("data", (chunk) => appendLog("stdout", chunk));
-  opencodeProcess.stderr?.on("data", (chunk) => appendLog("stderr", chunk));
+  child.stdout?.on("data", (chunk) => appendLog("stdout", chunk));
+  child.stderr?.on("data", (chunk) => appendLog("stderr", chunk));
 
-  opencodeProcess.once("error", (error) => {
+  child.once("error", (error) => {
     appendLog("glass", error.message);
   });
 
-  opencodeProcess.once("exit", (code, signal) => {
+  child.once("exit", (code, signal) => {
     appendLog("glass", `opencode exited with code ${code ?? "null"} signal ${signal ?? "null"}`);
+
+    // A replacement may already be running.
+    if (opencodeProcess !== child) {
+      return;
+    }
+
     stopEventSubscription();
     opencodeProcess = undefined;
     opencodePort = undefined;
@@ -581,6 +595,46 @@ function stopOpencode() {
   opencodePort = undefined;
 
   return getRuntimeStatus({ message: "opencode stopped." });
+}
+
+async function hasRunningSession(client) {
+  const directories = new Set([
+    getWorkspaceDirectory(),
+    getLocalDirectory(),
+    ...recentWorkspacePaths,
+  ]);
+
+  for (const directory of directories) {
+    const { data } = await client.session.status({ directory });
+
+    if (Object.values(data ?? {}).some((status) => status.type !== "idle")) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/** opencode reads its settings only when it starts, so changed settings need a restart. */
+async function applyRuntimeConfig() {
+  await opencodeStarting;
+
+  if (!opencodeProcess || opencodeProcess.killed) {
+    return;
+  }
+
+  if ((await readRuntimeConfig()) === opencodeConfig) {
+    return;
+  }
+
+  if (await hasRunningSession(await waitForOpencodeReady())) {
+    throw new Error(
+      "Your model settings changed while another chat is running. Stop that chat or let it finish, then send this again."
+    );
+  }
+
+  appendLog("glass", "Restarting opencode to apply new settings.");
+  stopOpencode();
 }
 
 async function handlePermissionRequest(client, request) {
@@ -665,52 +719,21 @@ async function getReadyClient() {
   return client;
 }
 
-async function configureModel(client, settings = {}) {
-  const { providerID, modelID } = splitModelSelection(settings);
-  const apiKey = String(settings.apiKey ?? "").trim();
-  const baseUrl = String(settings.baseUrl ?? "").trim();
-
-  if (apiKey) {
-    unwrap(
-      await client.auth.set({
-        providerID,
-        auth: { type: "api", key: apiKey },
-      }),
-      "Saving provider auth"
-    );
-  }
+async function configureModel(settings = {}) {
+  const selection = splitModelSelection(settings);
 
   if (settings.provider === "custom") {
-    if (!baseUrl) {
-      throw new Error("Custom providers need a Base URL in Settings.");
-    }
+    const baseUrl = normalizeBaseUrl(settings.baseUrl);
+    const current = await readCustomProvider();
+    const models = [...new Set([...(current?.models ?? []), selection.modelID])];
 
-    unwrap(
-      await client.config.update({
-        directory: getWorkspaceDirectory(),
-        config: {
-          provider: {
-            [providerID]: {
-              name: providerID,
-              api: "openai",
-              options: {
-                apiKey,
-                baseURL: baseUrl,
-              },
-              models: {
-                [modelID]: {
-                  name: modelID,
-                },
-              },
-            },
-          },
-        },
-      }),
-      "Saving custom provider config"
-    );
+    if (current?.baseUrl !== baseUrl || models.length !== current.models.length) {
+      await saveCustomProvider({ baseUrl, models });
+    }
   }
 
-  return { providerID, modelID };
+  await applyRuntimeConfig();
+  return selection;
 }
 
 async function listSessionsForDirectory(client, directory, workspacePath) {
@@ -810,8 +833,8 @@ async function sendPrompt(_event, payload = {}) {
     throw new Error("Prompt cannot be empty.");
   }
 
+  const model = await configureModel(payload.settings);
   const client = await getReadyClient();
-  const model = await configureModel(client, payload.settings);
   const sessionID =
     payload.sessionID ??
     unwrap(

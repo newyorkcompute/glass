@@ -17,7 +17,7 @@ describe("splitModelSelection", () => {
     ["anthropic", "claude-x", "anthropic", "claude-x"],
     ["openrouter", "anthropic/claude-x", "openrouter", "anthropic/claude-x"],
     ["openrouter", "openrouter/google/gemini", "openrouter", "google/gemini"],
-    ["custom", "local/llama/8b", "local", "llama/8b"],
+    ["custom", "local/llama/8b", "custom", "local/llama/8b"],
     ["custom", "llama", "custom", "llama"],
   ])("splits %s model %s", (provider, model, providerID, modelID) => {
     expect(splitModelSelection({ provider, model })).toEqual({ providerID, modelID });
