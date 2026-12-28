@@ -33,6 +33,12 @@ import {
   savedKeys,
 } from "./runtime-config.mjs";
 import { createSecretStore } from "./secrets.mjs";
+import {
+  builtinSkillsConfig,
+  registerSkillHandlers,
+  reloadSkillsIfChanged,
+  skillPromptPart,
+} from "./skills-ipc.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const workspaceRoot = path.resolve(__dirname, "../../../..");
@@ -125,14 +131,15 @@ function startGateway() {
 }
 
 async function readRuntimeConfig() {
-  return JSON.stringify(
-    buildRuntimeConfig({
+  return JSON.stringify({
+    ...buildRuntimeConfig({
       secrets: await readSecrets(),
       custom: await readCustomProvider(),
       gatewayUrl: await startGateway(),
       gatewayToken: gateway.token,
-    })
-  );
+    }),
+    ...(await builtinSkillsConfig()),
+  });
 }
 
 function getOpencodeUrl() {
@@ -878,8 +885,12 @@ async function sendPrompt(_event, payload = {}) {
     throw new Error("Prompt cannot be empty.");
   }
 
+  const skillPart = payload.skillPath
+    ? await skillPromptPart(payload.skillPath, activeWorkspacePath)
+    : null;
   const model = await configureModel(payload.settings);
   const client = await getReadyClient();
+  await reloadSkillsIfChanged(client, getWorkspaceDirectory());
   const sessionID =
     payload.sessionID ??
     unwrap(
@@ -911,7 +922,7 @@ async function sendPrompt(_event, payload = {}) {
       directory: getWorkspaceDirectory(),
       agent: payload.planMode ? "plan" : "build",
       model,
-      parts: promptParts(text, attachments),
+      parts: [...promptParts(text, attachments), ...(skillPart ? [skillPart] : [])],
     });
 
   if (promptResult.error) {
@@ -998,6 +1009,10 @@ ipcMain.handle("question:reply", replyQuestion);
 ipcMain.handle("secrets:get", getSecrets);
 ipcMain.handle("secrets:set", setSecrets);
 ipcMain.handle("chat:send", sendPrompt);
+registerSkillHandlers({
+  getWindow: () => mainWindow,
+  getWorkspace: () => activeWorkspacePath,
+});
 
 app.whenReady().then(() => {
   createWindow();

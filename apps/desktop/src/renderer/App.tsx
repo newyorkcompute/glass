@@ -2,6 +2,7 @@ import {
   ArrowUp,
   Bot,
   Blocks,
+  BookOpen,
   CalendarDays,
   Check,
   ChevronDown,
@@ -99,6 +100,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { SkillMenu, useSkillMenu } from "@/components/skills/skill-menu";
+import { SkillsDialog } from "@/components/skills/skills-dialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   Command,
@@ -136,6 +139,7 @@ import type {
   RuntimeStatus,
   SavedKeys,
   SidebarSession,
+  Skill,
   ToolCallSummary,
   WorkspaceContext,
 } from "@/types";
@@ -153,6 +157,7 @@ const primaryNavItems = [
   { icon: Pencil, label: "New chat" },
   { icon: Search, label: "Search" },
   { icon: Plug, label: "Plugins" },
+  { icon: BookOpen, label: "Skills" },
   { icon: Workflow, label: "Automations" },
 ] as const;
 
@@ -370,6 +375,8 @@ export function App() {
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const [automationsOpen, setAutomationsOpen] = useState(false);
   const [agentRequests, setAgentRequests] = useState<AgentRequest[]>([]);
+  const [skillsOpen, setSkillsOpen] = useState(false);
+  const [skills, setSkills] = useState<Skill[]>([]);
   const [provider, setProvider] = useState<ModelProvider>("anthropic");
   const [apiKeyDraft, setApiKeyDraft] = useState("");
   const [savedKeys, setSavedKeys] = useState<SavedKeys>({});
@@ -418,6 +425,27 @@ export function App() {
     } catch {
       setSessions([]);
     }
+  }, []);
+
+  const refreshSkills = useCallback(async () => {
+    try {
+      setSkills(await window.glass.listSkills());
+    } catch (error) {
+      toast.error(`Could not load skills: ${getErrorMessage(error)}`);
+    }
+  }, []);
+
+  // Skills are plain files, so they can change while Glass is in the background.
+  useEffect(() => {
+    void refreshSkills();
+    const handleFocus = () => void refreshSkills();
+    window.addEventListener("focus", handleFocus);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, [refreshSkills, workspaceContext.path]);
+
+  const pickSkill = useCallback((skill: Skill) => {
+    setInput((current) => `/${skill.name} ${current.replace(/^\/\S*\s*/, "")}`);
+    setSkillsOpen(false);
   }, []);
 
   const applyWorkspaceContext = useCallback(
@@ -875,6 +903,9 @@ export function App() {
       return;
     }
 
+    const skillName = text.match(/^\/(\S+)/)?.[1];
+    const skill = skills.find((item) => item.name === skillName);
+
     setChatStatus("submitted");
     setInput("");
     const assistantId = crypto.randomUUID();
@@ -899,6 +930,7 @@ export function App() {
         permissionMode,
         planMode,
         text,
+        skillPath: skill?.path,
         sessionID: opencodeSessionId,
         settings: chatSettings,
       });
@@ -1241,7 +1273,7 @@ export function App() {
                 <div
                   className={cn(
                     "pb-0",
-                    index === 3 &&
+                    index === primaryNavItems.length - 1 &&
                       "mb-1.5 border-b border-black/6 pb-2 dark:border-white/4"
                   )}
                   key={item.label}
@@ -1261,6 +1293,8 @@ export function App() {
                         setCommandOpen(true);
                       } else if (item.label === "Plugins") {
                         setPluginsOpen(true);
+                      } else if (item.label === "Skills") {
+                        setSkillsOpen(true);
                       } else if (item.label === "Automations") {
                         setAutomationsOpen(true);
                       }
@@ -1670,6 +1704,7 @@ export function App() {
                     setModel={changeModel}
                     setInput={setInput}
                     selectWorkspace={selectWorkspace}
+                    skills={skills}
                     submitPrompt={submitPrompt}
                     switchWorkspaceBranch={switchWorkspaceBranch}
                     value={effectiveModel}
@@ -1699,6 +1734,7 @@ export function App() {
                   setModel={changeModel}
                   setInput={setInput}
                   selectWorkspace={selectWorkspace}
+                  skills={skills}
                   submitPrompt={submitPrompt}
                   switchWorkspaceBranch={switchWorkspaceBranch}
                   value={effectiveModel}
@@ -1728,6 +1764,7 @@ export function App() {
         toggleSidebar={toggleSidebar}
         toggleTheme={toggleTheme}
         setSettingsOpen={setSettingsOpen}
+        setSkillsOpen={setSkillsOpen}
       />
       <RequestDialog
         chatTitle={
@@ -1758,6 +1795,14 @@ export function App() {
           </div>
         </DialogContent>
       </Dialog>
+      <SkillsDialog
+        hasWorkspace={workspaceContext.hasWorkspace}
+        onOpenChange={setSkillsOpen}
+        onUse={pickSkill}
+        open={skillsOpen}
+        refresh={refreshSkills}
+        skills={skills}
+      />
       <Dialog open={automationsOpen} onOpenChange={setAutomationsOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -2046,6 +2091,7 @@ function CommandPalette({
   toggleSidebar,
   toggleTheme,
   setSettingsOpen,
+  setSkillsOpen,
 }: {
   abortSession: () => Promise<void>;
   canNavigateBack: boolean;
@@ -2065,6 +2111,7 @@ function CommandPalette({
   toggleSidebar: () => void;
   toggleTheme: () => void;
   setSettingsOpen: (open: boolean) => void;
+  setSkillsOpen: (open: boolean) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -2157,6 +2204,15 @@ function CommandPalette({
               <CommandItem
                 onSelect={() => {
                   onOpenChange(false);
+                  setSkillsOpen(true);
+                }}
+              >
+                <BookOpen className="size-4" />
+                Open skills
+              </CommandItem>
+              <CommandItem
+                onSelect={() => {
+                  onOpenChange(false);
                   setSettingsOpen(true);
                 }}
               >
@@ -2232,6 +2288,7 @@ function PromptBox({
   setModel,
   setInput,
   selectWorkspace,
+  skills,
   submitPrompt,
   switchWorkspaceBranch,
   value,
@@ -2253,6 +2310,7 @@ function PromptBox({
   setModel: (value: string) => void;
   setInput: (value: string) => void;
   selectWorkspace: (workspacePath: string) => Promise<void>;
+  skills: Skill[];
   submitPrompt: (message: PromptInputMessage) => Promise<void>;
   switchWorkspaceBranch: (branch: string) => Promise<void>;
   value: string;
@@ -2260,6 +2318,7 @@ function PromptBox({
 }) {
   const permissionLabel = permissionOptions[permissionMode].label;
   const PermissionIcon = permissionOptions[permissionMode].icon;
+  const skillMenu = useSkillMenu({ input, setInput, skills });
 
   return (
     <div className="overflow-hidden rounded-[28px] border border-black/6 bg-[#fffdf9] shadow-[0_16px_40px_-28px_rgba(15,23,42,0.16)] dark:border-white/5 dark:bg-[#1d1f23] dark:shadow-none">
@@ -2269,10 +2328,12 @@ function PromptBox({
         multiple
         onSubmit={submitPrompt}
       >
+        <SkillMenu menu={skillMenu} />
         <PromptInputTextarea
           className="min-h-16 bg-transparent px-5 py-3 text-base placeholder:text-zinc-400 dark:placeholder:text-zinc-500"
           onChange={(event) => setInput(event.target.value)}
-          placeholder="Ask Glass anything. @ to use plugins or mention files"
+          onKeyDown={skillMenu.onKeyDown}
+          placeholder="Ask Glass anything. Type / to use a skill"
           value={input}
         />
         <PromptAttachments />

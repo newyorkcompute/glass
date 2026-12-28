@@ -22,6 +22,12 @@ contextBridge.exposeInMainWorld("glass", {
   getSecrets: (payload) => ipcRenderer.invoke("secrets:get", payload),
   setSecrets: (payload) => ipcRenderer.invoke("secrets:set", payload),
   sendChatMessage: (payload) => ipcRenderer.invoke("chat:send", payload),
+  listSkills: () => ipcRenderer.invoke("skills:list"),
+  createSkill: (payload) => ipcRenderer.invoke("skills:create", payload),
+  updateSkill: (payload) => ipcRenderer.invoke("skills:update", payload),
+  deleteSkill: (skillPath) => ipcRenderer.invoke("skills:delete", skillPath),
+  importSkill: (kind) => ipcRenderer.invoke("skills:import", kind),
+  showSkill: (skillPath) => ipcRenderer.invoke("skills:show", skillPath),
   onOpencodeLog: (callback) => {
     const handler = (_event, log) => callback(log);
     ipcRenderer.on("opencode:log", handler);
