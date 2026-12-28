@@ -1,25 +1,25 @@
 // Nobody is there to answer a prompt during a scheduled run, so every rule is
 // "allow" or "deny", never "ask". opencode applies the last rule that matches.
 
-const readOnly = [
-  "read",
-  "list",
-  "glob",
-  "grep",
-  "lsp",
-  "webfetch",
-  "websearch",
-  "skill",
-  "todowrite",
-];
+const readFiles = ["read", "list", "glob", "grep", "lsp", "skill", "todowrite"];
+const readWeb = ["webfetch", "websearch"];
 
-export const accessLevels = ["read-only", "edit-files", "full-access"];
+const allowedByAccess = {
+  "read-only": [...readFiles, ...readWeb],
+  // Without the web, instructions hidden in an email or message can't make a run
+  // send what it read to someone's site.
+  "read-connected": readFiles,
+  "edit-files": [...readFiles, ...readWeb, "edit"],
+};
+
+export const accessLevels = [...Object.keys(allowedByAccess), "full-access"];
 
 function rule(permission, action, pattern = "*") {
   return { permission, pattern, action };
 }
 
-export function permissionRulesForAccess(access) {
+/** `connectedReadTools` are connected tools that only read. */
+export function permissionRulesForAccess(access, connectedReadTools = []) {
   if (access === "full-access") {
     return [
       rule("*", "allow"),
@@ -29,10 +29,13 @@ export function permissionRulesForAccess(access) {
     ];
   }
 
-  const allowed = access === "edit-files" ? [...readOnly, "edit"] : readOnly;
+  const allowed = [
+    ...allowedByAccess[access],
+    ...(access === "read-connected" ? connectedReadTools : []),
+  ];
 
   // Denying everything first also covers commands, subagents, files outside
-  // the folder, and tools from connected MCP servers.
+  // the folder, and any other tool from a connected service.
   return [
     rule("*", "deny"),
     ...allowed.map((permission) => rule(permission, "allow")),

@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import net from "node:net";
 import path from "node:path";
 
+import { permissionRulesForAccess } from "./automations/permissions.mjs";
 import { runAutomationSession } from "./automations/run-session.mjs";
 import { createAutomationScheduler } from "./automations/scheduler.mjs";
 import { createAutomationStore } from "./automations/store.mjs";
@@ -1104,8 +1105,9 @@ async function executeAutomation({ automation, run, signal, onSession }) {
   const client = await getReadyClient();
   await reloadSkillsIfChanged(client, directory);
 
+  await connections.settled();
+
   return runAutomationSession({
-    access: automation.access,
     client,
     directory,
     formatError,
@@ -1114,6 +1116,10 @@ async function executeAutomation({ automation, run, signal, onSession }) {
       automationSessionIDs.add(sessionID);
       onSession(sessionID);
     },
+    permission: permissionRulesForAccess(
+      automation.access,
+      connections.readOnlyPermissions()
+    ),
     prompt: automation.prompt,
     signal,
     skillPart,

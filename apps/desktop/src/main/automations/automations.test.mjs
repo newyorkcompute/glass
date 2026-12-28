@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { onTestFinished, test } from "vitest";
-import { permissionRulesForAccess } from "./permissions.mjs";
+import { accessLevels, permissionRulesForAccess } from "./permissions.mjs";
 import { runAutomationSession } from "./run-session.mjs";
 import { nextRunAfter, normalizeSchedule } from "./schedule.mjs";
 import { createAutomationScheduler } from "./scheduler.mjs";
@@ -92,7 +92,7 @@ test("unattended runs never ask, and only full access allows everything", () => 
       (rule) => rule.pattern === "*" && ["*", permission].includes(rule.permission)
     ).action;
 
-  for (const access of ["read-only", "edit-files", "full-access"]) {
+  for (const access of accessLevels) {
     assert.ok(permissionRulesForAccess(access).every((rule) => rule.action !== "ask"));
     assert.equal(decide(access, "read"), "allow");
     assert.equal(decide(access, "question"), "deny");
@@ -105,6 +105,20 @@ test("unattended runs never ask, and only full access allows everything", () => 
     assert.equal(decide("edit-files", permission), "deny");
     assert.equal(decide("full-access", permission), "allow");
   }
+});
+
+test("only the connected level opens connected tools, for reading and without the web", () => {
+  const decide = (access, permission) =>
+    permissionRulesForAccess(access, ["glass_gmail_search"]).findLast((rule) =>
+      ["*", permission].includes(rule.permission)
+    ).action;
+
+  assert.equal(decide("read-connected", "glass_gmail_search"), "allow");
+  assert.equal(decide("read-connected", "glass_gmail_send"), "deny");
+  assert.equal(decide("read-connected", "webfetch"), "deny");
+  assert.equal(decide("read-connected", "edit"), "deny");
+  assert.equal(decide("read-only", "glass_gmail_search"), "deny");
+  assert.equal(decide("edit-files", "glass_gmail_search"), "deny");
 });
 
 test("a due automation runs, records its result and is rescheduled", async () => {
@@ -262,12 +276,12 @@ function fakeClient(overrides = {}) {
 
 function runWith(client, options = {}) {
   return runAutomationSession({
-    access: "read-only",
     client,
     directory: "/tmp",
     formatError: (error) => error?.message ?? "Unknown error",
     model: { providerID: "p", modelID: "m" },
     onSession: () => {},
+    permission: [],
     pollMs: 1,
     prompt: "Go",
     signal: new AbortController().signal,
