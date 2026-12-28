@@ -176,6 +176,8 @@ export type AutomationInput = {
   access: AutomationAccess;
   workspacePath: string | null;
   skillPath: string | null;
+  /** Missing on automations saved before it existed, which don't use memory. */
+  useMemory?: boolean;
   model: ChatSettings;
 };
 

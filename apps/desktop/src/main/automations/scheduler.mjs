@@ -38,6 +38,8 @@ function normalizeInput(input = {}) {
     access: input.access,
     workspacePath: input.workspacePath || null,
     skillPath: input.skillPath || null,
+    // Off for automations saved before this choice existed, until the person turns it on.
+    useMemory: input.useMemory === true,
     // Never keep an API key here. It is read from the keychain at run time.
     model: {
       provider: requiredText(input.model?.provider, "Choose a model."),

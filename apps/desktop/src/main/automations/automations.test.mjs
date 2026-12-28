@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { onTestFinished, test } from "vitest";
-import { accessLevels, permissionRulesForAccess } from "./permissions.mjs";
+import { accessLevels, memoryFilesPattern, permissionRulesForAccess } from "./permissions.mjs";
 import { runAutomationSession } from "./run-session.mjs";
 import { nextRunAfter, normalizeSchedule } from "./schedule.mjs";
 import { createAutomationScheduler } from "./scheduler.mjs";
@@ -110,7 +110,7 @@ test("unattended runs never ask, and only full access allows other tools", () =>
 
 test("only the connected level opens connected tools, for reading and without the web", () => {
   const decide = (access, permission) =>
-    permissionRulesForAccess(access, ["glass_gmail_search"]).findLast((rule) =>
+    permissionRulesForAccess(access, { connectedReadTools: ["glass_gmail_search"] }).findLast((rule) =>
       ["*", permission].includes(rule.permission)
     ).action;
 
@@ -120,6 +120,30 @@ test("only the connected level opens connected tools, for reading and without th
   assert.equal(decide("read-connected", "edit"), "deny");
   assert.equal(decide("read-only", "glass_gmail_search"), "deny");
   assert.equal(decide("edit-files", "glass_gmail_search"), "deny");
+});
+
+test("the memory files can't be edited at any level", () => {
+  const protectedFiles = memoryFilesPattern("/Users/sid/Library/Glass/memory", "/Users/sid");
+  assert.equal(protectedFiles, "*Library/Glass/memory/*");
+  assert.equal(memoryFilesPattern("/data/Glass/memory", "/Users/sid"), "*data/Glass/memory/*");
+
+  for (const access of accessLevels) {
+    assert.deepEqual(permissionRulesForAccess(access, { protectedFiles }).at(-1), {
+      permission: "edit",
+      pattern: protectedFiles,
+      action: "deny",
+    });
+  }
+});
+
+test("an automation uses memory only when that was chosen", async () => {
+  const { scheduler } = await createHarness();
+  await scheduler.save(input);
+  await scheduler.save({ ...input, useMemory: true });
+  assert.deepEqual(
+    scheduler.list().map((automation) => automation.useMemory),
+    [false, true]
+  );
 });
 
 test("a due automation runs, records its result and is rescheduled", async () => {
@@ -318,6 +342,22 @@ test("a session run sends the skill's instructions with the prompt", async () =>
   const skillPart = { type: "text", synthetic: true, text: "Weekly update steps" };
   await runWith(client, { skillPart });
   assert.deepEqual(sent.parts, [{ type: "text", text: "Go" }, skillPart]);
+});
+
+test("a session run adds memory to its instructions only when given it", async () => {
+  const sent = [];
+  const { client } = fakeClient({
+    session: {
+      promptAsync: async (request) => {
+        sent.push(request.system);
+        return {};
+      },
+    },
+  });
+  await runWith(client);
+  await runWith(client, { memoryPrompt: "Likes tea" });
+  assert.match(sent[0], /nobody is watching it/);
+  assert.equal(sent[1], `${sent[0]}\n\nLikes tea`);
 });
 
 test("a session run refuses its subagents' requests but leaves other chats alone", async () => {

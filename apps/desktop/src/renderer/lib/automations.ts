@@ -31,6 +31,19 @@ export const accessOptions: Record<
   },
 };
 
+const webMemoryRisk =
+  "A web page or file it reads could trick it into sending these details to a website.";
+
+/** Where remembered details could end up, by what the run may do. */
+export const memoryRisks: Record<AutomationAccess, string> = {
+  "read-only": webMemoryRisk,
+  "read-connected":
+    "It can't open web pages or send messages, so these details stay with your model and connected services.",
+  "edit-files": webMemoryRisk,
+  "full-access":
+    "It could send these details to any website or connected tool, and its commands could change the memory files.",
+};
+
 export const runStatusLabels: Record<AutomationRun["status"], string> = {
   queued: "Waiting to start",
   running: "Running",

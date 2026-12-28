@@ -109,7 +109,8 @@ export function MemoryDialog({
           <DialogTitle>Memory</DialogTitle>
           <DialogDescription>
             What Glass remembers between chats. It is stored as plain files on this
-            computer and sent to your chosen model with each message.
+            computer and sent to your chosen model with each message, and with each
+            run of automations that use memory.
           </DialogDescription>
         </DialogHeader>
 

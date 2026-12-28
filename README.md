@@ -46,7 +46,8 @@ single desktop app.
   and compatible tools.
 - **Memory you control** — Glass remembers lasting facts about you and each
   project between chats. They are plain Markdown files on your computer that you
-  can view, edit, delete or switch off from the Memory window.
+  can view, edit, delete or switch off from the Memory window. Each automation
+  has its own switch for using memory, and can read it but not save to it.
 - **Plan mode** — Toggle between a build agent and a planning agent.
 - **Streaming UI** — Token-by-token rendering with markdown, reasoning blocks,
   tool call inspection, auto-scroll, and a stop button.
