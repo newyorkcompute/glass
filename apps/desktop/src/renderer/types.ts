@@ -184,6 +184,16 @@ export type AutomationRunTarget = {
   workspacePath: string | null;
 };
 
+export type BrowserState = {
+  url: string;
+  title: string;
+  loading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  agentActive: boolean;
+  error: string | null;
+};
+
 export type SpendingTotals = {
   cost: number;
   tokens: number;
@@ -497,6 +507,18 @@ export type GlassBridge = {
   setSpendingLimit: (limit: string | null) => Promise<SpendingSummary>;
   onSpendingChanged: (callback: (summary: SpendingSummary) => void) => () => void;
   onSpendingLimitReached: (callback: () => void) => () => void;
+  getBrowser: () => Promise<BrowserState>;
+  setBrowserBounds: (
+    bounds: { x: number; y: number; width: number; height: number } | null
+  ) => Promise<void>;
+  browserNavigate: (input: string) => Promise<void>;
+  browserBack: () => Promise<void>;
+  browserForward: () => Promise<void>;
+  browserReload: () => Promise<void>;
+  clearBrowserData: () => Promise<void>;
+  onBrowserState: (callback: (state: BrowserState) => void) => () => void;
+  onBrowserShow: (callback: () => void) => () => void;
+  onBrowserNotice: (callback: (message: string) => void) => () => void;
   getWork: (sessionID: string) => Promise<SessionWork>;
   previewFile: (filePath: string) => Promise<FilePreview>;
   openFile: (filePath: string) => Promise<void>;

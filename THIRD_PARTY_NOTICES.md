@@ -6,7 +6,8 @@ Glass includes code adapted from the projects below.
 
 <https://github.com/different-ai/openwork>. Only code outside its `ee/` folder
 is used. Used in `apps/desktop/src/main/skills.mjs`,
-`apps/desktop/src/main/connections/catalog.mjs` and the Office file readers and
+`apps/desktop/src/main/connections/catalog.mjs`,
+`apps/desktop/src/main/browser/address.mjs`, and the Office file readers and
 viewers in `apps/desktop/src/renderer/office/`.
 
 MIT License

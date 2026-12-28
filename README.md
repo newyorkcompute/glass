@@ -30,6 +30,9 @@ single desktop app.
 - **Finished work** — Preview the files a chat made or changed, including Word,
   Excel and PowerPoint, review each
   change, and undo a message together with its file changes.
+- **Shared browser** — Open websites beside the chat and let Glass read them, or
+  click and type with your approval. It keeps its own sign-ins, apart from your
+  usual browser, and never fills in passwords or card details.
 - **Session management** — Create, rename, delete, and search sessions via a
   command palette (Cmd+K).
 - **Keyboard-first** — Global shortcuts for new chat, focus prompt, stop

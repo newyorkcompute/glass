@@ -56,6 +56,9 @@ import {
   reloadSkillsIfChanged,
   skillPromptPart,
 } from "./skills-ipc.mjs";
+import { createBrowser } from "./browser/index.mjs";
+import { registerBrowserHandlers } from "./browser/ipc.mjs";
+import { BROWSER_SERVER_NAME } from "./browser/server.mjs";
 import { createSpending } from "./spending.mjs";
 import { registerWorkHandlers } from "./work-ipc.mjs";
 import { visibleMessages } from "./work-data.mjs";
@@ -166,7 +169,10 @@ async function readRuntimeConfig() {
       custom: await readCustomProvider(),
       gatewayUrl: await startGateway(),
       gatewayToken: gateway.token,
-      mcp: await connections.start(),
+      mcp: {
+        ...(await connections.start()),
+        [BROWSER_SERVER_NAME]: await browser.startServer(),
+      },
     }),
     ...(await builtinSkillsConfig()),
   });
@@ -184,6 +190,28 @@ function openInBrowser(target) {
     throw new Error("Glass only opens secure web addresses.");
   }
   return shell.openExternal(url.toString());
+}
+
+// The page that the person and the agent share.
+const browser = createBrowser({
+  getWindow: () => mainWindow,
+  // opencode's own server has no password, so web pages must not reach it.
+  isBlockedAddress: (url) => {
+    const { hostname, port } = new URL(url);
+    return Boolean(opencodePort) && port === String(opencodePort) && isLoopback(hostname);
+  },
+  log: (message) => appendLog("browser", message),
+});
+registerBrowserHandlers(browser);
+
+function isLoopback(hostname) {
+  return (
+    hostname === "localhost" ||
+    hostname.endsWith(".localhost") ||
+    hostname.startsWith("127.") ||
+    ["0.0.0.0", "[::]", "[::1]"].includes(hostname) ||
+    hostname.startsWith("[::ffff:7f")
+  );
 }
 
 const connections = createConnections({
@@ -1353,6 +1381,7 @@ app.on("window-all-closed", () => {
 
 app.on("before-quit", () => {
   void connections.stop();
+  browser.close();
   automations.stop();
   stopEventSubscription();
   void memory.close();
