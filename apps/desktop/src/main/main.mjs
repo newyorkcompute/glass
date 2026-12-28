@@ -21,6 +21,8 @@ import { runAutomationSession } from "./automations/run-session.mjs";
 import { createAutomationScheduler } from "./automations/scheduler.mjs";
 import { createAutomationStore } from "./automations/store.mjs";
 import { createConnections } from "./connections/index.mjs";
+import { createEventSubscription } from "./event-subscription.mjs";
+import { catalogOptions, fetchEndpointModels } from "./models.mjs";
 import {
   createToolInputTracker,
   formatError,
@@ -44,6 +46,7 @@ import { createProviderGateway } from "./provider-gateway.mjs";
 import {
   apiKeyName,
   buildRuntimeConfig,
+  customProviderID,
   normalizeBaseUrl,
   resolveUpstream,
   savedKeys,
@@ -73,9 +76,9 @@ let opencodeStarting;
 let opencodeConfig;
 let customProvider;
 let gatewayUrl;
+// What each custom endpoint last said it can run.
+const endpointModels = new Map();
 let opencodeLogs = [];
-let opencodeEventAbortController;
-let opencodeEventLoop;
 let activeWorkspacePath = workspaceRoot;
 let recentWorkspacePaths = [workspaceRoot];
 const sessionPermissionModes = new Map();
@@ -522,12 +525,6 @@ async function waitForOpencodeReady(timeoutMs = 20_000) {
   );
 }
 
-function stopEventSubscription() {
-  opencodeEventAbortController?.abort();
-  opencodeEventAbortController = undefined;
-  opencodeEventLoop = undefined;
-}
-
 function trackEvent(client, event, directory) {
   switch (event.type) {
     case "session.created": {
@@ -570,72 +567,36 @@ function trackEvent(client, event, directory) {
   }
 }
 
-async function ensureEventSubscription() {
-  if (opencodeEventLoop) {
-    return opencodeEventLoop;
-  }
+let eventClient;
+const eventSubscription = createEventSubscription({
+  openStream: async (signal) => {
+    eventClient = await waitForOpencodeReady();
+    return (await eventClient.global.event({ signal })).stream;
+  },
+  onEvent: (event) => {
+    const normalized = normalizeEventPayload(event.payload);
 
-  const client = await waitForOpencodeReady();
-  const abortController = new AbortController();
-  opencodeEventAbortController = abortController;
-
-  opencodeEventLoop = (async () => {
-    try {
-      const { stream } = await client.global.event({
-        signal: abortController.signal,
+    if (normalized?.type === "message.updated") {
+      spending.record(normalized.info, event.directory).catch((error) => {
+        appendLog("glass", `Could not save spending: ${formatError(error)}`);
       });
-
-      for await (const event of stream) {
-        if (abortController.signal.aborted) {
-          break;
-        }
-
-        const payload = normalizeEventPayload(event.payload);
-
-        if (payload?.type === "message.updated") {
-          spending.record(payload.info, event.directory).catch((error) => {
-            appendLog("glass", `Could not save spending: ${formatError(error)}`);
-          });
-        }
-
-        if (payload && !isDraftSession(payload.sessionID)) {
-          const normalized = addToolInput(payload);
-          trackEvent(client, normalized, event.directory);
-
-          // Automation runs refuse these themselves, so the window never asks.
-          if (
-            normalized.type === "permission.asked" &&
-            automationSessionIDs.has(normalized.sessionID)
-          ) {
-            continue;
-          }
-
-          sendOpencodeEvent(normalized);
-        }
-      }
-    } catch (error) {
-      if (!abortController.signal.aborted) {
-        appendLog("glass", `opencode event stream error: ${formatError(error)}`);
-      }
-    } finally {
-      if (opencodeEventAbortController === abortController) {
-        opencodeEventAbortController = undefined;
-      }
-
-      if (opencodeEventLoop) {
-        opencodeEventLoop = undefined;
-      }
-
-      if (!abortController.signal.aborted && opencodeProcess && !opencodeProcess.killed) {
-        setTimeout(() => {
-          void ensureEventSubscription();
-        }, 1000);
-      }
     }
-  })();
 
-  return opencodeEventLoop;
-}
+    if (normalized && !isDraftSession(normalized.sessionID)) {
+      const complete = addToolInput(normalized);
+      trackEvent(eventClient, complete, event.directory);
+
+      // Automation runs refuse these themselves, so the window never asks.
+      if (complete.type === "permission.asked" && automationSessionIDs.has(complete.sessionID)) {
+        return;
+      }
+
+      sendOpencodeEvent(complete);
+    }
+  },
+  onError: (error) => appendLog("glass", `opencode event stream error: ${formatError(error)}`),
+  shouldReconnect: () => Boolean(opencodeProcess && !opencodeProcess.killed),
+});
 
 function startOpencode() {
   opencodeStarting ??= launchOpencode().finally(() => {
@@ -701,14 +662,14 @@ async function launchOpencode() {
       return;
     }
 
-    stopEventSubscription();
+    eventSubscription.stop();
     opencodeProcess = undefined;
     opencodePort = undefined;
     mainWindow?.webContents.send("opencode:status", getRuntimeStatus());
   });
 
   void waitForOpencodeReady()
-    .then(() => ensureEventSubscription())
+    .then(() => eventSubscription.start())
     .catch((error) => {
       appendLog("glass", `opencode failed to become ready: ${formatError(error)}`);
     });
@@ -727,7 +688,7 @@ function stopOpencode() {
   }
 
   appendLog("glass", "Stopping opencode.");
-  stopEventSubscription();
+  eventSubscription.stop();
   opencodeProcess.kill("SIGTERM");
   opencodeProcess = undefined;
   opencodePort = undefined;
@@ -860,7 +821,7 @@ async function getReadyClient() {
   }
 
   const client = await waitForOpencodeReady();
-  void ensureEventSubscription();
+  await eventSubscription.start();
   return client;
 }
 
@@ -872,15 +833,58 @@ async function configureModel(settings = {}) {
   if (settings.provider === "custom") {
     const baseUrl = normalizeBaseUrl(settings.baseUrl);
     const current = await readCustomProvider();
-    const models = [...new Set([...(current?.models ?? []), selection.modelID])];
+    const saved = current?.baseUrl === baseUrl ? current.models : [];
+    const models = [
+      ...new Set([...saved, ...(endpointModels.get(baseUrl) ?? []), selection.modelID]),
+    ];
 
-    if (current?.baseUrl !== baseUrl || models.length !== current.models.length) {
+    if (current?.baseUrl !== baseUrl || models.length !== saved.length) {
       await saveCustomProvider({ baseUrl, models });
     }
   }
 
   await applyRuntimeConfig();
   return selection;
+}
+
+async function listModels(_event, payload = {}) {
+  if (payload.provider === customProviderID) {
+    const baseUrl = normalizeBaseUrl(payload.baseUrl);
+    const upstream = resolveUpstream(customProviderID, {
+      secrets: await readSecrets(),
+      custom: { baseUrl },
+    });
+    const models = await fetchEndpointModels({
+      ...upstream,
+      fetch: (url, options) => electronNet.fetch(url, options),
+    });
+
+    endpointModels.set(baseUrl, models);
+    return {
+      options: models.map((model) => ({ label: model, value: model })),
+      defaultModel: models[0],
+    };
+  }
+
+  const client = await getReadyClient();
+  const catalog = unwrap(
+    await client.provider.list({ directory: getWorkspaceDirectory() }),
+    "Loading models"
+  );
+  const options = catalogOptions(
+    catalog.all.find((provider) => provider.id === payload.provider),
+    payload.provider
+  );
+  const recommended = catalog.default[payload.provider];
+
+  return {
+    options,
+    defaultModel:
+      options.find((option) => option.value.endsWith(`/${recommended}`))?.value ??
+      options.find((option) => option.value === recommended)?.value ??
+      options[0]?.value ??
+      null,
+  };
 }
 
 async function listSessionsForDirectory(client, directory, workspacePath) {
@@ -1278,6 +1282,7 @@ ipcMain.handle("permission:reply", replyPermission);
 ipcMain.handle("question:reply", replyQuestion);
 ipcMain.handle("secrets:get", getSecrets);
 ipcMain.handle("secrets:set", setSecrets);
+ipcMain.handle("models:list", listModels);
 ipcMain.handle("chat:send", sendPrompt);
 ipcMain.handle("connections:run", (_event, action, payload) =>
   connections.run(action, payload)
@@ -1354,7 +1359,7 @@ app.on("window-all-closed", () => {
 app.on("before-quit", () => {
   void connections.stop();
   automations.stop();
-  stopEventSubscription();
+  eventSubscription.stop();
   void memory.close();
   if (opencodeProcess && !opencodeProcess.killed) {
     opencodeProcess.kill("SIGTERM");
