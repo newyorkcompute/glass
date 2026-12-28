@@ -58,7 +58,15 @@ describe("normalizeEventPayload", () => {
         type: "session.error",
         properties: { error: { name: "APIError", data: { message: "Bad key" } } },
       })
-    ).toEqual({ type: "session.error", sessionID: null, error: "Bad key" });
+    ).toEqual({ type: "session.error", sessionID: null, error: "Bad key", stopped: false });
+  });
+
+  it("tells a stopped reply from a failed one", () => {
+    const error = { name: "MessageAbortedError", data: { message: "Aborted" } };
+
+    expect(
+      normalizeEventPayload({ type: "session.error", properties: { sessionID: "s1", error } })
+    ).toMatchObject({ sessionID: "s1", stopped: true });
   });
 
   it("passes on the agent's questions", () => {

@@ -104,6 +104,8 @@ export function normalizeEventPayload(payload) {
         type: "session.error",
         sessionID: payload.properties.sessionID ?? null,
         error: formatError(payload.properties.error),
+        // The person, or the spending limit, ended this reply on purpose.
+        stopped: payload.properties.error?.name === "MessageAbortedError",
       };
     case "session.idle":
       return {

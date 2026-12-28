@@ -242,6 +242,15 @@ export function appendTextDelta(
   });
 }
 
+/** What to show when a reply ends early. Text that was already written stays. */
+export function endedReplyText(
+  written: string,
+  { error, stopped }: { error: string; stopped?: boolean }
+) {
+  if (stopped) return written || "Stopped.";
+  return [written, `I could not get a response: ${error}`].filter(Boolean).join("\n\n");
+}
+
 /** Prepares saved messages for display. A chat that is still running keeps its last reply open. */
 export function openMessages(messages: StoredChatMessage[], running: boolean): ChatMessage[] {
   const opened: ChatMessage[] = messages.map((message) => ({ ...message, pending: false }));

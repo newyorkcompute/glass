@@ -326,6 +326,7 @@ export type OpencodeEvent =
       type: "session.error";
       sessionID: string | null;
       error: string;
+      stopped?: boolean;
     }
   | {
       type: "permission.asked";
