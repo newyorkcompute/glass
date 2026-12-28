@@ -36,15 +36,9 @@ jobs:
       - run: npm run build
 
   app-opens:
-    name: Desktop app opens (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: Desktop app opens (ubuntu-latest)
+    runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        # Mac runners can queue for a long time, so pull requests check Linux only.
-        # Pushes to main and manual runs check both.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-15"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -56,14 +50,13 @@ jobs:
       - run: npm ci --no-audit --no-fund
       # Ubuntu blocks the user namespaces that Chromium's sandbox needs.
       - name: Allow the Chromium sandbox
-        if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build and open the app
-        run: ${{ runner.os == 'Linux' && 'xvfb-run --auto-servernum' || '' }} npm run test:app
+        run: xvfb-run --auto-servernum npm run test:app
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: app-opens-${{ matrix.os }}
+          name: app-opens-ubuntu-latest
           path: apps/desktop/test-results
           if-no-files-found: ignore
           retention-days: 7

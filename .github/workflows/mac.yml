@@ -1,0 +1,43 @@
+name: Mac app check
+
+# Separate from CI because GitHub often has no Mac free and cancels the job after
+# about 15 minutes. "Cancelled" here means the check did not run, not that it failed.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# While one run waits or works, only the newest commit stays in line behind it.
+concurrency:
+  group: mac-app-check-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NX_DAEMON: "false"
+
+jobs:
+  app-opens:
+    name: Desktop app opens (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Build and open the app
+        run: npm run test:app
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: app-opens-macos-latest
+          path: apps/desktop/test-results
+          if-no-files-found: ignore
+          retention-days: 7
