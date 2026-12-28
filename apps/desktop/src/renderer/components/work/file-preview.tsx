@@ -1,11 +1,22 @@
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
 
 import { MessageResponse } from "../../../components/ai-elements/message";
 import { cn } from "@/lib/utils";
 import { parsePatch, parseTable } from "@/lib/files";
 import type { FilePreview as FilePreviewData } from "@/types";
+import { DataTable } from "./data-table";
+
+const DocxPreview = lazy(() =>
+  import("@/office/docx-preview").then((module) => ({ default: module.DocxPreview }))
+);
+const PptxPreview = lazy(() =>
+  import("@/office/pptx-preview").then((module) => ({ default: module.PptxPreview }))
+);
+const XlsxPreview = lazy(() =>
+  import("@/office/xlsx-preview").then((module) => ({ default: module.XlsxPreview }))
+);
 
 function Notice({ children }: { children: ReactNode }) {
   return (
@@ -19,41 +30,20 @@ function TablePreview({ preview }: { preview: FilePreviewData }) {
       parseTable(preview.text ?? "", preview.name.toLowerCase().endsWith(".tsv") ? "\t" : ","),
     [preview]
   );
-  const [header, ...body] = rows;
 
-  if (!header) return <Notice>This file is empty.</Notice>;
+  return <DataTable rows={rows} truncated={truncated || Boolean(preview.truncated)} />;
+}
+
+function OfficePreview({ preview }: { preview: FilePreviewData }) {
+  const { bytes } = preview;
+  if (!bytes) return null;
 
   return (
-    <div>
-      <table className="w-max min-w-full border-collapse text-xs">
-        <thead className="sticky top-0 bg-[#f3eee6] dark:bg-[#1f2025]">
-          <tr>
-            {header.map((cell, index) => (
-              <th
-                className="border-b border-black/8 px-3 py-2 text-left font-medium dark:border-white/8"
-                key={index}
-              >
-                {cell}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {body.map((row, rowIndex) => (
-            <tr className="border-b border-black/4 dark:border-white/4" key={rowIndex}>
-              {row.map((cell, index) => (
-                <td className="max-w-80 truncate px-3 py-1.5" key={index} title={cell}>
-                  {cell}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {(truncated || preview.truncated) && (
-        <Notice>Showing the first {rows.length.toLocaleString()} rows.</Notice>
-      )}
-    </div>
+    <Suspense fallback={null}>
+      {preview.kind === "document" && <DocxPreview bytes={bytes} />}
+      {preview.kind === "slides" && <PptxPreview bytes={bytes} />}
+      {preview.kind === "spreadsheet" && <XlsxPreview bytes={bytes} />}
+    </Suspense>
   );
 }
 
@@ -103,7 +93,7 @@ function PreviewBody({ preview }: { preview: FilePreviewData }) {
         </pre>
       );
     default:
-      return null;
+      return <OfficePreview preview={preview} />;
   }
 }
 

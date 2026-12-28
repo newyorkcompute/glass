@@ -27,7 +27,8 @@ single desktop app.
   history and notifications.
 - **Spending** — See what each chat and the month cost, by folder and model, and
   set a monthly limit that stops chats and automations.
-- **Finished work** — Preview the files a chat made or changed, review each
+- **Finished work** — Preview the files a chat made or changed, including Word,
+  Excel and PowerPoint, review each
   change, and undo a message together with its file changes.
 - **Session management** — Create, rename, delete, and search sessions via a
   command palette (Cmd+K).

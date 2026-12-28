@@ -229,6 +229,21 @@ function createWindow() {
     }
   });
 
+  // Links open in the person's browser. A page opened in a Glass window would
+  // get Glass's own access to chats and files.
+  const { webContents } = mainWindow;
+  webContents.setWindowOpenHandler(({ url }) => {
+    try {
+      void openInBrowser(url);
+    } catch {
+      appendLog("glass", "Blocked a link that isn't a secure web address.");
+    }
+    return { action: "deny" };
+  });
+  webContents.on("will-navigate", (event) => {
+    if (event.url !== webContents.getURL()) event.preventDefault();
+  });
+
   if (process.env.ELECTRON_RENDERER_URL) {
     void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL);
     return;

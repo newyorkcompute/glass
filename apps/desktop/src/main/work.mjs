@@ -8,6 +8,7 @@ import {
   collectTurns,
   fileKind,
   fileUrl,
+  isModernOffice,
   mergeTurnFiles,
   pathFromFileUrl,
   visibleMessages,
@@ -15,6 +16,7 @@ import {
 
 const maxTextBytes = 512 * 1024;
 const textKinds = ["markdown", "table", "text"];
+const maxOfficeBytes = 25 * 1024 * 1024;
 const urlKinds = ["html", "image", "pdf", "audio", "video"];
 
 // Pages the agent wrote may run scripts and load libraries, but can't reach
@@ -120,10 +122,18 @@ export function createWork({ getClient, getDirectory, isGitRepo, hasWorkspace, s
       return { ...base, url: fileUrl(resolved, info.version) };
     }
 
-    return {
-      ...base,
-      unavailable: "Glass can't preview this type of file yet. Open it in its own app.",
-    };
+    if (!isModernOffice(resolved)) {
+      return {
+        ...base,
+        unavailable: "Glass can't preview this type of file. Open it in its own app.",
+      };
+    }
+
+    if (info.size > maxOfficeBytes) {
+      return { ...base, unavailable: "This file is too large to preview. Open it in its own app." };
+    }
+
+    return { ...base, bytes: new Uint8Array(await readStart(resolved, info.size)) };
   }
 
   /** Serves glass-file: addresses to previews. */

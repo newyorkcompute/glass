@@ -249,6 +249,8 @@ export type FilePreview = {
   text?: string;
   truncated?: boolean;
   url?: string;
+  /** Contents of Office files, which the window reads itself. */
+  bytes?: Uint8Array;
   unavailable?: string;
 };
 
