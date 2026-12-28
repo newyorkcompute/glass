@@ -6,6 +6,7 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  nativeTheme,
   net as electronNet,
   Notification,
   safeStorage,
@@ -16,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import net from "node:net";
 import path from "node:path";
 
+import { createAppearance } from "./appearance.mjs";
 import { permissionRulesForAccess } from "./automations/permissions.mjs";
 import { runAutomationSession } from "./automations/run-session.mjs";
 import { createAutomationScheduler } from "./automations/scheduler.mjs";
@@ -122,6 +124,12 @@ const gateway = createProviderGateway({
       secrets: await readSecrets(),
       custom: await readCustomProvider(),
     }),
+});
+
+const appearance = createAppearance({
+  getPath: () => path.join(app.getPath("userData"), "appearance.json"),
+  nativeTheme,
+  warn: (message) => appendLog("glass", message),
 });
 
 const secretStore = createSecretStore({
@@ -251,7 +259,7 @@ function createWindow() {
     height: 760,
     minWidth: 900,
     minHeight: 620,
-    backgroundColor: "#0a0a0a",
+    backgroundColor: appearance.windowColor(),
     title: "Glass",
     ...(process.platform === "darwin"
       ? {
@@ -1383,6 +1391,8 @@ ipcMain.handle("secrets:get", getSecrets);
 ipcMain.handle("secrets:set", setSecrets);
 ipcMain.handle("models:list", listModels);
 ipcMain.handle("chat:send", sendPrompt);
+ipcMain.handle("theme:get", () => appearance.getTheme());
+ipcMain.handle("theme:set", (_event, theme) => appearance.setTheme(theme));
 ipcMain.handle("connections:run", (_event, action, payload) =>
   connections.run(action, payload)
 );
@@ -1426,6 +1436,8 @@ app.whenReady().then(async () => {
     return;
   }
 
+  appearance.restore();
+  nativeTheme.on("updated", () => mainWindow?.setBackgroundColor(appearance.windowColor()));
   await restoreWorkspaces();
   servePreviews();
   createWindow();

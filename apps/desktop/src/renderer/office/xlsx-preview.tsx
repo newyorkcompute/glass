@@ -53,7 +53,7 @@ export function XlsxPreview({ bytes }: { bytes: Uint8Array }) {
       {sheets.length > 1 && (
         <div
           aria-label="Sheets"
-          className="flex shrink-0 gap-1 overflow-x-auto border-t border-black/6 p-1.5 dark:border-white/6"
+          className="flex shrink-0 gap-1 overflow-x-auto border-t p-1.5"
           role="tablist"
         >
           {sheets.map((option, index) => (
@@ -61,7 +61,7 @@ export function XlsxPreview({ bytes }: { bytes: Uint8Array }) {
               aria-selected={option === sheet}
               className={cn(
                 "shrink-0 cursor-pointer rounded-md px-2.5 py-1 text-xs",
-                option === sheet && "bg-black/8 font-medium dark:bg-white/10"
+                option === sheet && "bg-selected font-medium "
               )}
               key={`${index}-${option.name}`}
               onClick={() => setSelected(index)}

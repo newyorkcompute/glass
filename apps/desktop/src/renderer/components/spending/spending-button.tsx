@@ -154,8 +154,8 @@ export function SpendingButton({ sessionID }: { sessionID: string | null }) {
         <Button
           aria-label="Spending"
           className={cn(
-            "tabular-nums text-zinc-600 dark:text-zinc-300",
-            share >= warnAt && "text-amber-700 dark:text-amber-400"
+            "tabular-nums text-muted-foreground",
+            share >= warnAt && "text-warning"
           )}
           size="sm"
           title={chat ? "Cost of this chat" : "Spending"}
@@ -177,7 +177,7 @@ export function SpendingButton({ sessionID }: { sessionID: string | null }) {
             <dl className="grid grid-cols-2 gap-4">
               <div>
                 <dt className="text-xs text-muted-foreground">This month</dt>
-                <dd className="text-2xl font-medium tabular-nums">
+                <dd className="text-2xl leading-tight font-semibold tracking-[-0.01em] tabular-nums">
                   {formatCost(summary.month.cost)}
                 </dd>
                 <dd className="text-xs text-muted-foreground">
@@ -187,7 +187,7 @@ export function SpendingButton({ sessionID }: { sessionID: string | null }) {
               {chat && (
                 <div>
                   <dt className="text-xs text-muted-foreground">This chat</dt>
-                  <dd className="text-2xl font-medium tabular-nums">{formatCost(chat.cost)}</dd>
+                  <dd className="text-2xl leading-tight font-semibold tracking-[-0.01em] tabular-nums">{formatCost(chat.cost)}</dd>
                   <dd className="text-xs text-muted-foreground">{formatTokens(chat.tokens)}</dd>
                 </div>
               )}
@@ -199,13 +199,13 @@ export function SpendingButton({ sessionID }: { sessionID: string | null }) {
                   aria-valuemax={100}
                   aria-valuemin={0}
                   aria-valuenow={Math.min(100, Math.round(share * 100))}
-                  className="h-1.5 overflow-hidden rounded-full bg-black/8 dark:bg-white/10"
+                  className="h-1.5 overflow-hidden rounded-full bg-selected"
                   role="progressbar"
                 >
                   <div
                     className={cn(
-                      "h-full rounded-full bg-zinc-800 dark:bg-zinc-200",
-                      share >= warnAt && "bg-amber-600 dark:bg-amber-400"
+                      "h-full rounded-full bg-foreground",
+                      share >= warnAt && "bg-warning"
                     )}
                     style={{ width: `${Math.min(100, share * 100)}%` }}
                   />

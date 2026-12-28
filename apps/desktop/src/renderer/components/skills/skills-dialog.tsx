@@ -151,7 +151,7 @@ export function SkillsDialog({
 
   return (
     <Dialog onOpenChange={changeOpen} open={open}>
-      <DialogContent className="flex max-h-[82vh] flex-col gap-4 p-5 sm:max-w-2xl">
+      <DialogContent className="flex max-h-[82vh] flex-col sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
             {chatDraft
@@ -201,14 +201,14 @@ export function SkillsDialog({
             <div className="flex items-center gap-2">
               <Input
                 aria-label="Search skills"
-                className="h-9 flex-1"
+                className="flex-1"
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search skills"
                 value={search}
               />
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button className="h-9" variant="outline">
+                  <Button variant="outline">
                     <Upload className="size-4" />
                     Import
                   </Button>
@@ -225,7 +225,6 @@ export function SkillsDialog({
                 </DropdownMenuContent>
               </DropdownMenu>
               <Button
-                className="h-9"
                 onClick={() =>
                   openEditor({
                     name: "",
@@ -240,7 +239,7 @@ export function SkillsDialog({
               </Button>
             </div>
 
-            <div className="-mx-2 min-h-0 flex-1 space-y-5 overflow-y-auto px-2">
+            <div className="-mx-2 min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-2 pb-1">
               {sections.map(({ scope, title }) => {
                 const sectionSkills = visibleSkills.filter(
                   (skill) => skill.scope === scope
@@ -261,7 +260,7 @@ export function SkillsDialog({
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-medium">{skill.name}</p>
                             {skill.error ? (
-                              <p className="mt-0.5 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+                              <p className="mt-0.5 flex items-start gap-1.5 text-xs text-warning">
                                 <AlertTriangle className="mt-px size-3.5 shrink-0" />
                                 {skill.error}
                               </p>

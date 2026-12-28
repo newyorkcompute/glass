@@ -46,9 +46,9 @@ export function BrowserPanel({ onClose, state }: { onClose: () => void; state: B
   return (
     <aside
       aria-label="Browser"
-      className="flex w-[calc(50vw-120px)] min-w-[360px] shrink-0 flex-col border-l border-black/6 bg-[#fbf8f2] text-zinc-900 dark:border-white/6 dark:bg-[#131417] dark:text-zinc-100"
+      className="flex w-[calc(50vw-120px)] min-w-[360px] shrink-0 flex-col border-l bg-background"
     >
-      <div className="flex h-14 shrink-0 items-center gap-0.5 border-b border-black/6 px-2 dark:border-white/6">
+      <div className="flex h-14 shrink-0 items-center gap-0.5 border-b px-2">
         <ToolbarButton
           disabled={!state.canGoBack}
           label="Page back"
@@ -113,7 +113,7 @@ export function BrowserPanel({ onClose, state }: { onClose: () => void; state: B
       </div>
       {state.agentActive && (
         <p
-          className="shrink-0 bg-amber-500/15 px-4 py-1.5 text-xs text-amber-900 dark:text-amber-200"
+          className="shrink-0 bg-warning/10 px-4 py-1.5 text-xs text-warning"
           role="status"
         >
           Glass is using this page.
@@ -121,7 +121,7 @@ export function BrowserPanel({ onClose, state }: { onClose: () => void; state: B
       )}
       <div className="min-h-0 flex-1" ref={page}>
         {!hasPage && (
-          <p className="px-8 py-16 text-center text-sm text-zinc-500 dark:text-zinc-400">
+          <p className="px-8 py-16 text-center text-sm text-muted-foreground">
             {state.error ??
               "Ask Glass to do something on a website, or open one yourself. Glass can use sites you sign in to here."}
           </p>

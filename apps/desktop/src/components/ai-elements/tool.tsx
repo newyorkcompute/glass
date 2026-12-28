@@ -20,7 +20,7 @@ export function Tool({
   return (
     <details
       className={cn(
-        "group w-full overflow-hidden rounded-xl border border-black/8 bg-black/2 dark:border-white/8 dark:bg-white/2.5",
+        "group/details w-full overflow-hidden rounded-lg border bg-card text-sm",
         className
       )}
       open={defaultOpen}
@@ -35,14 +35,14 @@ function statusBadge(status: ToolStatus) {
   switch (status) {
     case "running":
       return (
-        <Badge className="gap-1 bg-blue-500/12 text-blue-300">
+        <Badge className="gap-1 bg-info/10 text-info">
           <Loader2 className="size-3 animate-spin" />
           Running
         </Badge>
       );
     case "completed":
       return (
-        <Badge className="gap-1 bg-emerald-500/12 text-emerald-300">
+        <Badge className="gap-1 bg-success/10 text-success">
           <CheckCircle2 className="size-3" />
           Done
         </Badge>
@@ -78,15 +78,15 @@ export function ToolHeader({
   return (
     <summary
       className={cn(
-        "flex cursor-pointer list-none items-center gap-2 px-3 py-2 marker:hidden [&::-webkit-details-marker]:hidden",
+        "flex cursor-pointer list-none items-center gap-2 min-h-9 px-3 py-1.5 marker:hidden [&::-webkit-details-marker]:hidden",
         className
       )}
       {...props}
     >
-      <ChevronDown className="size-4 text-zinc-500 transition-transform group-open:rotate-180 dark:text-zinc-400" />
-      <Wrench className="size-4 text-zinc-500 dark:text-zinc-400" />
-      <span className="font-medium text-zinc-800 dark:text-zinc-100">{label}</span>
-      <span className="ml-auto">{statusBadge(state)}</span>
+      <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 ease-out group-not-open/details:-rotate-90" />
+      <Wrench className="size-4 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 truncate" title={label}>{label}</span>
+      <span className="ml-auto shrink-0">{statusBadge(state)}</span>
     </summary>
   );
 }
@@ -101,7 +101,7 @@ export function ToolContent({
   return (
     <div
       className={cn(
-        "grid gap-3 border-t border-black/6 px-3 py-3 dark:border-white/6",
+        "grid gap-3 border-t px-3 py-3",
         className
       )}
       {...props}
@@ -122,10 +122,10 @@ export function ToolInput({ className, input, ...props }: ToolInputProps) {
 
   return (
     <div className={cn("grid gap-1", className)} {...props}>
-      <div className="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+      <div className="text-xs font-medium text-muted-foreground">
         Input
       </div>
-      <pre className="overflow-x-auto rounded-lg bg-black/5 p-3 font-mono text-xs text-zinc-700 dark:bg-white/5 dark:text-zinc-200">
+      <pre className="overflow-x-auto rounded-md bg-muted p-2.5 font-mono text-xs">
         {input}
       </pre>
     </div>
@@ -149,15 +149,15 @@ export function ToolOutput({
 
   return (
     <div className={cn("grid gap-1", className)} {...props}>
-      <div className="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+      <div className="text-xs font-medium text-muted-foreground">
         {errorText ? "Error" : "Output"}
       </div>
       <div
         className={cn(
-          "rounded-lg p-3 text-sm",
+          "rounded-md p-2.5 text-xs",
           errorText
-            ? "bg-red-500/10 text-red-300"
-            : "bg-black/5 text-zinc-700 dark:bg-white/5 dark:text-zinc-200"
+            ? "bg-destructive/10 text-destructive"
+            : "bg-muted"
         )}
       >
         {errorText ?? output}
