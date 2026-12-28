@@ -184,6 +184,21 @@ export type AutomationRunTarget = {
   workspacePath: string | null;
 };
 
+export type SpendingTotals = {
+  cost: number;
+  tokens: number;
+  /** Tokens from models with no known price. They are not part of the cost. */
+  unpricedTokens: number;
+};
+
+export type SpendingGroup = SpendingTotals & { name: string };
+
+export type SpendingSummary = {
+  limit: number | null;
+  since: number;
+  month: SpendingTotals & { folders: Array<SpendingGroup & { label: string }>; models: SpendingGroup[] };
+};
+
 export type FileKind =
   | "markdown"
   | "table"
@@ -475,6 +490,11 @@ export type GlassBridge = {
   setMemoryEnabled: (enabled: boolean) => Promise<void>;
   openMemoryFolder: () => Promise<void>;
   onMemoryChanged: (callback: (change: MemoryChange) => void) => () => void;
+  getSpending: () => Promise<SpendingSummary>;
+  getChatSpending: (sessionID: string) => Promise<SpendingTotals>;
+  setSpendingLimit: (limit: string | null) => Promise<SpendingSummary>;
+  onSpendingChanged: (callback: (summary: SpendingSummary) => void) => () => void;
+  onSpendingLimitReached: (callback: () => void) => () => void;
   getWork: (sessionID: string) => Promise<SessionWork>;
   previewFile: (filePath: string) => Promise<FilePreview>;
   openFile: (filePath: string) => Promise<void>;
