@@ -7,6 +7,11 @@ single desktop app.
 > **Open source, local-first.** Premium features like team sharing, hosted
 > runtimes, and managed integrations are planned for the future.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/chat-dark.png">
+  <img alt="A chat in Glass that rewrote a pricing page, with the files it changed and an Undo button" src="docs/screenshots/chat-light.png">
+</picture>
+
 ## What it does today
 
 - **Multi-provider chat** — Bring your own API key for Anthropic, OpenAI or
@@ -51,6 +56,45 @@ single desktop app.
 - **Plan mode** — Toggle between a build agent and a planning agent.
 - **Streaming UI** — Token-by-token rendering with markdown, reasoning blocks,
   tool call inspection, auto-scroll, and a stop button.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/automations-dark.png">
+        <img alt="The Automations window, listing three scheduled automations and the result of the last run" src="docs/screenshots/automations-light.png">
+      </picture>
+      <br><strong>Automations</strong><br>Run a prompt or a skill on a schedule.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/plugins-dark.png">
+        <img alt="The Plugins window, with Gmail, Google Calendar and Notion connected" src="docs/screenshots/plugins-light.png">
+      </picture>
+      <br><strong>Plugins</strong><br>Connect email, calendar, files and other tools.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/skills-dark.png">
+        <img alt="The Skills window, listing personal, workspace and included skills" src="docs/screenshots/skills-light.png">
+      </picture>
+      <br><strong>Skills</strong><br>Save ways of doing a task and reuse them.
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/memory-dark.png">
+        <img alt="The Memory window, listing facts about the user and the current project" src="docs/screenshots/memory-light.png">
+      </picture>
+      <br><strong>Memory</strong><br>See, edit or delete what Glass remembers.
+    </td>
+  </tr>
+</table>
+
+The screenshots use sample data.
 
 ## Architecture
 
