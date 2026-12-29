@@ -13,8 +13,6 @@ export type AgentRequest =
     }
   | { kind: "question"; id: string; sessionID: string; questions: AgentQuestion[] };
 
-export type QuestionDraft = { selected: string[]; custom: string };
-
 function addRequest(requests: AgentRequest[], next: AgentRequest) {
   return requests.some((request) => request.id === next.id) ? requests : [...requests, next];
 }
@@ -71,10 +69,16 @@ export function updateRequests(requests: AgentRequest[], event: OpencodeEvent): 
   }
 }
 
+/** The form field that holds the answer to one of the questions. */
+export const questionField = (index: number) => `question-${index}`;
+
 /** Returns one list of answers per question, or null while any is unanswered. */
-export function buildAnswers(drafts: QuestionDraft[]): string[][] | null {
-  const answers = drafts.map(({ selected, custom }) =>
-    custom.trim() ? [...selected, custom.trim()] : selected
+export function readAnswers(form: FormData, questionCount: number): string[][] | null {
+  const answers = Array.from({ length: questionCount }, (_, index) =>
+    form
+      .getAll(questionField(index))
+      .map((answer) => String(answer).trim())
+      .filter(Boolean)
   );
 
   return answers.every((answer) => answer.length > 0) ? answers : null;

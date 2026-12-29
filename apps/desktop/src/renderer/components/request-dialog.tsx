@@ -1,4 +1,4 @@
-import { useState } from "react";
+import type { FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -9,9 +9,23 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { buildAnswers, type AgentRequest, type QuestionDraft } from "@/lib/agent-requests";
+import {
+  Questionnaire,
+  QuestionnaireActions,
+  QuestionnaireChoice,
+  QuestionnaireChoiceDescription,
+  QuestionnaireChoices,
+  QuestionnaireError,
+  QuestionnaireInput,
+  QuestionnaireItem,
+  QuestionnaireNext,
+  QuestionnairePrevious,
+  QuestionnaireProgress,
+  QuestionnaireSubmit,
+  QuestionnaireTitle,
+} from "@/components/ui/questionnaire";
+import { questionField, readAnswers, type AgentRequest } from "@/lib/agent-requests";
 import { describeBrowserTool } from "@/lib/browser-tools";
 import { describeConnectedTool } from "@/lib/connections";
 import { shortPaths } from "@/lib/short-paths";
@@ -159,96 +173,77 @@ function QuestionRequest({
   chatTitle?: string;
   onAnswer: (answers: string[][] | null) => void;
 }) {
-  const [drafts, setDrafts] = useState<QuestionDraft[]>(() =>
-    request.questions.map(() => ({ selected: [], custom: "" }))
-  );
-  const answers = buildAnswers(drafts);
+  const several = request.questions.length > 1;
 
-  const update = (index: number, next: Partial<QuestionDraft>) => {
-    setDrafts((current) =>
-      current.map((draft, position) => (position === index ? { ...draft, ...next } : draft))
-    );
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const answers = readAnswers(new FormData(event.currentTarget), request.questions.length);
+    if (answers) onAnswer(answers);
   };
 
   return (
-    <form
-      className="space-y-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (answers) onAnswer(answers);
-      }}
-    >
+    <>
       <DialogHeader>
-        <DialogTitle>
-          {request.questions.length > 1 ? "A few questions" : "A question for you"}
-        </DialogTitle>
+        <DialogTitle>{several ? "A few questions" : "A question for you"}</DialogTitle>
         <DialogDescription>
           {chatTitle ? `From “${chatTitle}”` : "The assistant needs your answer to continue."}
         </DialogDescription>
       </DialogHeader>
-      {request.questions.map((question, index) => {
-        const draft = drafts[index];
-
-        return (
-          <fieldset className="space-y-2" key={question.question}>
-            <legend className="text-sm font-medium">{question.question}</legend>
-            {question.options.map((option) => {
-              const selected = draft.selected.includes(option.label);
-
-              return (
-                <button
-                  aria-pressed={selected}
-                  className={cn(
-                    "block w-full cursor-pointer rounded-lg border border-input px-3 py-2 text-left text-sm hover:bg-hover",
-                    selected && "border-foreground bg-selected"
-                  )}
-                  key={option.label}
-                  onClick={() => {
-                    if (question.multiple) {
-                      update(index, {
-                        selected: selected
-                          ? draft.selected.filter((label) => label !== option.label)
-                          : [...draft.selected, option.label],
-                      });
-                    } else {
-                      update(index, { selected: [option.label], custom: "" });
-                    }
-                  }}
-                  type="button"
-                >
-                  {option.label}
-                  {option.description && (
-                    <span className="block text-xs text-muted-foreground">
-                      {option.description}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-            {question.custom !== false && (
-              <Input
-                aria-label={`Your own answer to: ${question.question}`}
-                onChange={(event) =>
-                  update(index, {
-                    custom: event.target.value,
-                    ...(question.multiple ? {} : { selected: [] }),
-                  })
-                }
-                placeholder="Or type your own answer"
-                value={draft.custom}
-              />
+      <Questionnaire onSubmit={submit} shortcuts="numbers">
+        {several && (
+          <QuestionnaireProgress
+            render={(props, { current, total }) => (
+              <div {...props}>
+                Question {current} of {total}
+              </div>
             )}
-          </fieldset>
-        );
-      })}
-      <DialogFooter>
-        <Button onClick={() => onAnswer(null)} type="button" variant="outline">
-          Skip
-        </Button>
-        <Button disabled={!answers} type="submit">
-          Send answer
-        </Button>
-      </DialogFooter>
-    </form>
+          />
+        )}
+        {request.questions.map((question, index) => (
+          <QuestionnaireItem
+            key={questionField(index)}
+            multiple={question.multiple}
+            name={questionField(index)}
+            required
+          >
+            <QuestionnaireTitle>{question.question}</QuestionnaireTitle>
+            <QuestionnaireChoices>
+              {question.options.map((option) => (
+                <QuestionnaireChoice key={option.label} value={option.label}>
+                  <span>{option.label}</span>
+                  {option.description && (
+                    <QuestionnaireChoiceDescription>
+                      {option.description}
+                    </QuestionnaireChoiceDescription>
+                  )}
+                </QuestionnaireChoice>
+              ))}
+              {question.custom !== false && (
+                <QuestionnaireInput
+                  aria-label={`Your own answer to: ${question.question}`}
+                  placeholder={
+                    question.options.length > 0 ? "Or type your own answer" : "Type your answer"
+                  }
+                />
+              )}
+            </QuestionnaireChoices>
+            <QuestionnaireError>Choose or type an answer to continue.</QuestionnaireError>
+          </QuestionnaireItem>
+        ))}
+        <QuestionnaireActions>
+          <QuestionnairePrevious />
+          <Button
+            className="col-start-2"
+            onClick={() => onAnswer(null)}
+            type="button"
+            variant="outline"
+          >
+            {several ? "Skip all" : "Skip"}
+          </Button>
+          <QuestionnaireNext />
+          <QuestionnaireSubmit>{several ? "Send answers" : "Send answer"}</QuestionnaireSubmit>
+        </QuestionnaireActions>
+      </Questionnaire>
+    </>
   );
 }

@@ -41,11 +41,6 @@ import type { CSSProperties, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  Conversation,
-  ConversationContent,
-  ConversationScrollButton,
-} from "../components/ai-elements/conversation";
-import {
   Message,
   MessageContent,
   MessageResponse,
@@ -65,18 +60,7 @@ import {
   PromptInputTools,
   usePromptInputAttachments,
 } from "../components/ai-elements/prompt-input";
-import {
-  Reasoning,
-  ReasoningContent,
-  ReasoningTrigger,
-} from "../components/ai-elements/reasoning";
-import {
-  Tool,
-  ToolContent,
-  ToolHeader,
-  ToolInput,
-  ToolOutput,
-} from "../components/ai-elements/tool";
+import { AssistantSteps } from "@/components/chat/assistant-steps";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -99,6 +83,14 @@ import { MemoryDialog } from "@/components/memory-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from "@/components/ui/message-scroller";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
@@ -1770,41 +1762,53 @@ export function App() {
             </header>
 
             {messages.length > 0 || loadingView ? (
-              <Conversation key={opencodeSessionId ?? "new"} className="min-h-0 flex-1 pt-14">
-                <ConversationContent className="mx-auto w-full max-w-3xl gap-5 px-6 py-8">
-                  {messages.map((message) => (
-                    <Message from={message.role} key={message.id}>
-                      <MessageContent
-                        className={cn(
-                          message.role === "assistant" &&
-                            "max-w-none bg-transparent p-0"
-                        )}
-                      >
-                        {message.role === "assistant" ? (
-                          <AssistantMessageParts directory={workspaceContext.directory} message={message} />
-                        ) : (
-                          <UserMessageParts message={message} />
-                        )}
-                      </MessageContent>
-                      {work?.turns.map((turn) =>
-                        turn.assistantMessageIDs.at(-1) === message.id &&
-                        !(isStreaming && message.id === messages.at(-1)?.id) ? (
-                          <TurnFiles
-                            disabled={isStreaming}
-                            isLatest={message.id === messages.at(-1)?.id}
-                            key={turn.messageID}
-                            onOpen={showFile}
-                            onShowAll={() => showFile(null)}
-                            onUndo={() => void undoFrom(turn.messageID)}
-                            turn={turn}
-                          />
-                        ) : null
-                      )}
-                    </Message>
-                  ))}
-                </ConversationContent>
-                <ConversationScrollButton />
-              </Conversation>
+              <MessageScrollerProvider autoScroll key={opencodeSessionId ?? "new"}>
+                <MessageScroller className="h-auto flex-1 pt-14">
+                  <MessageScrollerViewport>
+                    {/* Rows clip what they paint outside themselves, so each has room for shadows and focus rings. */}
+                    <MessageScrollerContent className="mx-auto w-full max-w-3xl px-4 py-4">
+                      {messages.map((message) => (
+                        <MessageScrollerItem
+                          className={cn("px-2", message.role === "user" ? "py-4" : "py-1.5")}
+                          key={message.id}
+                          messageId={message.id}
+                          scrollAnchor={message.role === "user"}
+                        >
+                          <Message from={message.role}>
+                            <MessageContent
+                              className={cn(
+                                message.role === "assistant" &&
+                                  "w-full max-w-none bg-transparent p-0"
+                              )}
+                            >
+                              {message.role === "assistant" ? (
+                                <AssistantMessageParts directory={workspaceContext.directory} message={message} />
+                              ) : (
+                                <UserMessageParts message={message} />
+                              )}
+                            </MessageContent>
+                            {work?.turns.map((turn) =>
+                              turn.assistantMessageIDs.at(-1) === message.id &&
+                              !(isStreaming && message.id === messages.at(-1)?.id) ? (
+                                <TurnFiles
+                                  disabled={isStreaming}
+                                  isLatest={message.id === messages.at(-1)?.id}
+                                  key={turn.messageID}
+                                  onOpen={showFile}
+                                  onShowAll={() => showFile(null)}
+                                  onUndo={() => void undoFrom(turn.messageID)}
+                                  turn={turn}
+                                />
+                              ) : null
+                            )}
+                          </Message>
+                        </MessageScrollerItem>
+                      ))}
+                    </MessageScrollerContent>
+                  </MessageScrollerViewport>
+                  <MessageScrollerButton aria-label="Scroll to the latest message" />
+                </MessageScroller>
+              </MessageScrollerProvider>
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center px-6 pt-14">
                 <div className="w-full max-w-[730px]">
@@ -2866,40 +2870,7 @@ function AssistantMessageParts({
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
-      {message.reasoning && (
-        <Reasoning className="max-w-2xl" isStreaming={message.pending}>
-          <ReasoningTrigger />
-          <ReasoningContent>
-            <MessageResponse>{message.reasoning}</MessageResponse>
-          </ReasoningContent>
-        </Reasoning>
-      )}
-
-      {message.tools?.map((tool) => (
-        <Tool
-          className="max-w-2xl"
-          defaultOpen={tool.state === "running" || tool.state === "error"}
-          key={tool.id}
-        >
-          <ToolHeader
-            label={
-              tool.title
-                ? shortPaths(tool.title, directory)
-                : (browserToolTitle(tool.name) ?? tool.name)
-            }
-            state={tool.state}
-          />
-          <ToolContent>
-            <ToolInput input={tool.input} />
-            <ToolOutput
-              errorText={tool.error}
-              output={
-                tool.output ? <MessageResponse>{tool.output}</MessageResponse> : null
-              }
-            />
-          </ToolContent>
-        </Tool>
-      ))}
+      <AssistantSteps directory={directory} message={message} />
 
       {message.content ? <MessageResponse>{message.content}</MessageResponse> : null}
 

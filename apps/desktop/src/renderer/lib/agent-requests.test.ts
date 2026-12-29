@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildAnswers, removeRequest, updateRequests, type AgentRequest } from "./agent-requests";
+import { readAnswers, removeRequest, updateRequests, type AgentRequest } from "./agent-requests";
 import type { OpencodeEvent } from "@/types";
 
 const permission = (id: string, sessionID = "s1"): OpencodeEvent => ({
@@ -46,23 +46,30 @@ it("removes one request by id", () => {
   expect(removeRequest(requests, "q1").map((request) => request.id)).toEqual(["q2"]);
 });
 
-describe("buildAnswers", () => {
+describe("readAnswers", () => {
+  const form = (...fields: [string, string][]) => {
+    const data = new FormData();
+    for (const [name, value] of fields) data.append(name, value);
+    return data;
+  };
+
   it("combines choices with a typed answer", () => {
     expect(
-      buildAnswers([
-        { selected: ["A", "B"], custom: " more " },
-        { selected: [], custom: "mine" },
-      ])
+      readAnswers(
+        form(
+          ["question-0", "A"],
+          ["question-0", "B"],
+          ["question-0", " more "],
+          ["question-1", "mine"]
+        ),
+        2
+      )
     ).toEqual([["A", "B", "more"], ["mine"]]);
   });
 
   it("waits until every question has an answer", () => {
-    expect(
-      buildAnswers([
-        { selected: ["A"], custom: "" },
-        { selected: [], custom: "  " },
-      ])
-    ).toBeNull();
+    expect(readAnswers(form(["question-0", "A"], ["question-1", "  "]), 2)).toBeNull();
+    expect(readAnswers(form(["question-0", "A"]), 2)).toBeNull();
   });
 });
 
